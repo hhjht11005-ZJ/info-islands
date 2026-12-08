@@ -2627,10 +2627,10 @@ button.diff-card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 
   color: #0f2942;
 }
 
-/* 左下角動森風格「今日任務公告」卡片 */
+/* 右下角動森風格「今日任務公告」卡片 */
 .cloud-task-card {
   position: fixed;
-  left: 18px;
+  right: 18px;
   bottom: 18px;
   z-index: 28;
   width: min(320px, calc(100vw - 36px));
@@ -2683,13 +2683,15 @@ button.diff-card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 
   box-shadow: 0 4px 12px rgba(217, 119, 6, 0.32);
 }
 .ct-link-btn:hover { filter: brightness(1.06); transform: translateY(-1px); }
+body.has-teacher-cockpit-dock .cloud-task-card { bottom: 76px; }
 
 @media (max-width: 768px) {
   .cloud-task-card {
-    left: 12px;
+    right: 12px;
     bottom: 72px;
     width: min(290px, calc(100vw - 24px));
   }
+  body.has-teacher-cockpit-dock .cloud-task-card { bottom: 132px; }
 }
 
 /* 中央神殿對話框 / 證書置頂任務公告 */
