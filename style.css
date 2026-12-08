@@ -7090,6 +7090,92 @@ button.diff-card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 
 }
 .av-qc-bar.is-cyan i { background: linear-gradient(90deg, #0284c7, #22d3ee); }
 .av-qc-bar span { position: relative; z-index: 1; font-size: 0.76rem; font-weight: 900; color: #0f172a; text-shadow: 0 0 6px rgba(255, 255, 255, 0.75); }
+
+/* 首次登島歡迎卡、任務引導與全系統說明 */
+.student-help-button {
+  position: fixed;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  z-index: 10500;
+  border: 1px solid rgba(255, 255, 255, .45);
+  border-radius: 999px;
+  padding: 10px 15px;
+  background: #144a72;
+  color: #fff;
+  box-shadow: 0 6px 22px rgba(0, 16, 39, .38);
+  font: 800 .88rem "Noto Sans TC", sans-serif;
+}
+.student-help-button:hover,
+.student-help-button:focus-visible { background: #096da2; }
+.student-guide-overlay[hidden],
+.student-tour[hidden] { display: none !important; }
+.student-guide-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(3, 18, 39, .76);
+  backdrop-filter: blur(5px);
+}
+.student-guide-card {
+  width: min(440px, 100%);
+  max-height: min(720px, calc(100dvh - 32px));
+  overflow-y: auto;
+  border: 2px solid #ffd166;
+  border-radius: 24px;
+  padding: 24px;
+  background: linear-gradient(160deg, #fff9e9, #e8f5f9);
+  color: #17334e;
+  box-shadow: 0 22px 70px rgba(0, 0, 0, .48);
+  font-family: "Noto Sans TC", sans-serif;
+}
+.student-guide-icon { font-size: 3rem; line-height: 1; }
+.student-guide-kicker { margin: 8px 0 3px; color: #176d82; font-size: .78rem; font-weight: 900; letter-spacing: .08em; }
+.student-guide-card h2 { margin: 4px 0 12px; color: #12334e; font-size: 1.5rem; }
+.student-guide-card p { line-height: 1.65; }
+.student-guide-card small { display: block; margin-top: 12px; color: #526477; }
+.student-guide-important {
+  border-left: 4px solid #e59a1a;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fff0c6;
+  font-weight: 800;
+}
+.student-guide-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.student-guide-actions button,
+.student-help-scroll button { min-height: 44px; border-radius: 12px; padding: 9px 16px; font: 800 .9rem "Noto Sans TC", sans-serif; }
+.student-guide-primary { border: 0; background: #087f78; color: #fff; }
+.student-guide-primary:hover { background: #076861; }
+.student-guide-secondary { border: 1px solid #9cabb7; background: #fff; color: #244158; }
+.student-guide-secondary:hover { background: #e7eef3; }
+.student-help-card { display: flex; flex-direction: column; width: min(620px, 100%); overflow: hidden; }
+.student-help-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.student-help-close,
+.student-tour-heading button { min-width: 40px; min-height: 40px; border: 0; border-radius: 50%; background: #dbe8ec; color: #17334e; font-size: 1.1rem; }
+.student-help-scroll { min-height: 0; overflow-y: auto; padding-right: 4px; }
+.student-help-scroll details { margin-top: 10px; border: 1px solid #bdcfd5; border-radius: 13px; padding: 12px; background: rgba(255, 255, 255, .65); }
+.student-help-scroll summary { cursor: pointer; font-weight: 900; }
+.student-help-scroll details p { margin: 10px 0; font-size: .91rem; }
+.student-help-scroll details button { margin: 4px 6px 2px 0; border: 1px solid #087f78; background: #e6faf3; color: #075c57; }
+.student-tour { position: fixed; inset: auto 0 max(12px, env(safe-area-inset-bottom)); z-index: 11000; display: flex; justify-content: center; padding: 0 12px; pointer-events: none; }
+.student-tour.is-in-results { top: max(10px, env(safe-area-inset-top)); bottom: auto; }
+.student-tour-card { width: min(480px, 100%); border: 2px solid #ffd166; border-radius: 18px; padding: 14px 16px; background: #f9fbf7; color: #17334e; box-shadow: 0 12px 40px rgba(0, 9, 25, .48); pointer-events: auto; }
+.student-tour-heading { display: flex; align-items: center; justify-content: space-between; color: #087f78; font-size: .78rem; }
+.student-tour-card h2 { margin: 3px 0; font-size: 1.12rem; }
+.student-tour-card p { margin: 5px 0; line-height: 1.5; font-size: .9rem; }
+.student-tour-card .student-guide-actions { margin-top: 9px; }
+.q-avatar-reminder { margin: 0 0 14px; border: 1px solid #fbbf24; border-radius: 12px; padding: 12px; background: rgba(120, 53, 15, .48); color: #fff3c2; line-height: 1.5; }
+.q-avatar-reminder p { margin: 4px 0 9px; font-size: .88rem; }
+.q-avatar-reminder button { min-height: 40px; border: 1px solid #fcd34d; border-radius: 10px; padding: 7px 12px; background: #fef3c7; color: #713f12; font-weight: 800; }
+@media (max-width: 767px) {
+  .student-help-button { left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); padding: 8px 11px; font-size: .76rem; }
+  .student-guide-card { padding: 18px; border-radius: 18px; }
+  .student-guide-card h2 { font-size: 1.28rem; }
+  .student-tour-card { max-height: min(42dvh, 280px); overflow-y: auto; }
+}
 .av-qc-meta,
 .av-qc-stat { font-size: 0.77rem; color: #94a3b8; line-height: 1.45; }
 .av-qc-stat b { color: #f8fafc; }

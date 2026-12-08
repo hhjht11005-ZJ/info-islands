@@ -65,6 +65,17 @@
     q.type === "single" ? `${L[a]}. ${q.options[a]}` : q.type === "tf" ? (a ? "○ 正確" : "✕ 錯誤") :
     q.type === "multi" ? a.map(i => L[i]).join("、") : a;
 
+  function avatarReminder() {
+    const AV = window.AvatarSystem;
+    if (!AV || (typeof AV.isAvatarLocked === "function" && AV.isAvatarLocked(AV.getState()))) return "";
+    return `<div class="q-avatar-reminder"><b>💡 先設定角色，才能開始累積獎勵</b><p>鎖定角色前完成的測驗仍會記錄進度與徽章，但星幣和兌換券不補發。</p><button type="button" data-quiz-choose-avatar>前往角色設定</button></div>`;
+  }
+  wrap.addEventListener("click", (event) => {
+    if (!event.target.closest("[data-quiz-choose-avatar]")) return;
+    close();
+    window.Results?.open("look");
+  });
+
   /* ---- 畫面 ---- */
   /** open(key) 先顯示難度選擇;open(key, diff) 直接開始該難度 */
   function open(key, diff) {
@@ -91,7 +102,7 @@
     const passTarget = Number(Q.passScore) || 60;
     if (hasLevels(key)) {
       const badges = Store.badges().filter(b => b.unit === key).map(b => b.type);
-      body.innerHTML = head(info) + `<div class="q-pad">
+      body.innerHTML = head(info) + `<div class="q-pad">${avatarReminder()}
         <p>請選擇挑戰難度。<b>任何難度達 ${passTarget} 分以上</b>都算通過本單元(島嶼建築會升級);挑戰「中」與「難」還能獲得徽章!成績會記到「${esc(Store.profile.name)}」名下。</p>
         <div class="diff-cards">${DIFFS.filter(d => Q.levels[d]).map(d => {
           const lv = Q.levels[d], mine = hist.filter(e => e.difficulty === d);
@@ -110,7 +121,7 @@
       return;
     }
     const questions = Array.isArray(Q.questions) ? Q.questions : [];
-    body.innerHTML = head(info) + `<div class="q-pad">
+    body.innerHTML = head(info) + `<div class="q-pad">${avatarReminder()}
       <p>共 <b>${questions.length}</b> 題,及格分數 <b>${passTarget}</b> 分。作答後會立刻顯示解析,成績會記到「${esc(Store.profile.name)}」名下。</p>
       ${hist.length ? histRows(hist) : ""}
       <button class="btn-primary" id="qStart">${hist.length ? "再測一次" : "開始測驗"}</button></div>`;
@@ -121,7 +132,7 @@
     const questions = C.questions;
     let currentIndex = 0;
     const initPct = questions.length ? ((currentIndex + 1) / questions.length) * 100 : 0;
-    body.innerHTML = head(info, C.diff) + `<form class="q-pad" id="qForm">
+    body.innerHTML = head(info, C.diff) + `<form class="q-pad" id="qForm">${avatarReminder()}
       <div class="q-progress-wrap" aria-live="polite">
         <div class="q-progress-info">
           <span class="q-progress-label" id="qProgressText">第 ${currentIndex + 1} / ${questions.length} 題</span>
