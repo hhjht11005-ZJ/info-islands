@@ -4,7 +4,7 @@
  * 1. 水面與岸際層：青綠淺灘環帶、週期擴散白浪花圈、外海礁石/沙洲 + 迷你松樹、2 座海蝕拱門岩
  * 2. 海上交通層：3 艘巡航特色船（木造條紋帆船 / 數據封包運輸艇 / 巨型橡皮小鴨）+ V 型尾跡、8 顆航道浮標
  * 3. 海洋生態層：5 組水下魚群剪影、2 處躍水海豚生態點（含水花粒子與水花環）
- * 4. 天空包覆層：14 朵立體積雲、2 顆拼布熱氣球、6 隻盤旋海鷗、2 架數位紙飛機
+ * 4. 天空包覆層：14 朵立體積雲、2 顆拼布熱氣球、9 隻盤旋海鷗、2 架數位紙飛機
  *
  * 效能原則：
  * - 大量重複物件一律使用 THREE.InstancedMesh 或共用 BufferGeometry + Material。
@@ -740,6 +740,7 @@
     function createRubberDuck() {
       const holder = new THREE.Group();
       const pivot = new THREE.Group();
+      pivot.name = "playfulDuck";
       holder.add(pivot);
       const duckGeo = mergeParts([
         { geo: new THREE.SphereGeometry(1, 14, 10), color: 0xffd60a, pos: [0, 0.5, 0], scale: [1.45, 0.95, 1.85] },
@@ -816,6 +817,11 @@
       b.tan = new THREE.Vector3();
       root.add(b.holder);
     });
+    const duckCruiser = cruisers.find((b) => b.isDuck);
+    let lastT = null;
+    function makeDuckCry() {
+      if (duckCruiser) duckCruiser.cryUntil = (lastT || 0) + 2.3;
+    }
 
     function updateCruisers(t) {
       for (let i = 0; i < cruisers.length; i++) {
@@ -827,6 +833,11 @@
         b.holder.rotation.y = Math.atan2(b.tan.x, b.tan.z);
         b.pivot.rotation.z = Math.sin(t * 1.3 + b.ph) * b.rollAmp;
         b.pivot.rotation.x = Math.cos(t * 1.1 + b.ph) * b.rollAmp * 0.6;
+        if (b.isDuck) {
+          const crying = (b.cryUntil || 0) > t;
+          b.pivot.rotation.z += crying ? Math.sin(t * 13) * 0.17 : 0;
+          b.pivot.scale.y = crying ? 1.75 * (0.91 + Math.sin(t * 16) * 0.035) : 1.75;
+        }
         b.wake.scale.z = (b.wake.userData.baseZ || (b.wake.userData.baseZ = b.wake.scale.z)) * (1 + Math.sin(t * 3.1 + b.ph) * 0.06);
         if (b.cubes) {
           b.cubes.forEach((cube, k) => {
@@ -868,6 +879,59 @@
           }
         }
       }
+    }
+
+    // 新增海上海龜與海中小水母，使用共用幾何材質維持低繪製成本。
+    const turtleShellGeo = new THREE.SphereGeometry(1, 9, 6);
+    const turtleFinGeo = new THREE.SphereGeometry(1, 7, 5);
+    const turtleShellMat = new THREE.MeshStandardMaterial({ color: 0x2f9f70, roughness: 0.8, flatShading: true });
+    const turtleSkinMat = new THREE.MeshStandardMaterial({ color: 0x84cc78, roughness: 0.8, flatShading: true });
+    const turtles = [polar(36, 98), polar(208, 99)].map((home, index) => {
+      const group = new THREE.Group();
+      const shell = new THREE.Mesh(turtleShellGeo, turtleShellMat);
+      shell.scale.set(1.25, 0.5, 1.5);
+      shell.position.y = 0.3;
+      group.add(shell);
+      const head = new THREE.Mesh(turtleFinGeo, turtleSkinMat);
+      head.scale.set(0.42, 0.37, 0.53);
+      head.position.set(0, 0.2, 1.5);
+      group.add(head);
+      [-1, 1].forEach((side) => {
+        const fin = new THREE.Mesh(turtleFinGeo, turtleSkinMat);
+        fin.scale.set(0.75, 0.16, 0.35);
+        fin.position.set(side * 1.3, 0, 0.1);
+        group.add(fin);
+      });
+      group.scale.setScalar(1.15);
+      root.add(group);
+      return { group, home, phase: index * Math.PI };
+    });
+    const jellyMat = new THREE.MeshStandardMaterial({ color: 0xa78bfa, emissive: 0x392267, emissiveIntensity: 0.25, transparent: true, opacity: 0.72, roughness: 0.4 });
+    const jellyCapGeo = new THREE.SphereGeometry(0.8, 10, 6, 0, TAU, 0, Math.PI / 2);
+    const jellyTentacleGeo = new THREE.CylinderGeometry(0.045, 0.025, 0.9, 5);
+    const jellies = [polar(78, 100), polar(145, 99), polar(286, 100)].map((home, index) => {
+      const group = new THREE.Group();
+      group.add(new THREE.Mesh(jellyCapGeo, jellyMat));
+      for (let i = 0; i < 5; i++) {
+        const tentacle = new THREE.Mesh(jellyTentacleGeo, jellyMat);
+        tentacle.position.set(Math.cos(i * TAU / 5) * 0.43, -0.48, Math.sin(i * TAU / 5) * 0.43);
+        group.add(tentacle);
+      }
+      root.add(group);
+      return { group, home, phase: index * 2.1 };
+    });
+    function updateSeaFriends(t) {
+      turtles.forEach(({ group, home, phase }) => {
+        const x = home.x + Math.sin(t * 0.28 + phase) * 2.1;
+        const z = home.z + Math.cos(t * 0.24 + phase) * 1.7;
+        group.position.set(x, waveY(x, z, t) * 0.8 - 0.18, z);
+        group.rotation.y = Math.sin(t * 0.28 + phase) * 0.38;
+        group.rotation.z = Math.sin(t * 2.1 + phase) * 0.05;
+      });
+      jellies.forEach(({ group, home, phase }) => {
+        group.position.set(home.x + Math.sin(t * 0.35 + phase) * 1.3, -0.48 + Math.sin(t * 1.7 + phase) * 0.22, home.z);
+        group.scale.setScalar(0.9 + Math.sin(t * 2.3 + phase) * 0.1);
+      });
     }
 
     // 2d. 8 顆紅白相間航道浮標（夜晚輪流閃爍暖黃與青綠信號燈 ＋ 海面同步光暈投影）
@@ -1458,7 +1522,7 @@
       balloonBasketMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // 4c. 6 隻展翅盤旋白色海鷗（燈塔島上空 3 隻 + 海蝕拱門上空 3 隻）
+    // 4c. 9 隻展翅盤旋白色海鷗（燈塔、海蝕拱門、主題島上空各 3 隻）
     const gullBodyGeo = mergeParts([
       { geo: new THREE.ConeGeometry(0.18, 0.78, 5), color: 0xffffff, rot: [Math.PI / 2, 0, 0] },
       { geo: new THREE.DodecahedronGeometry(0.14, 0), color: 0xffffff, pos: [0, 0.08, 0.34] },
@@ -1479,7 +1543,10 @@
       { c: lighthousePos, rx: 8.0, rz: 7.0, y: 12.0, omega: 0.4, ph: 4.0, s: 1.2 },
       { c: archCenter, rx: 7.0, rz: 6.0, y: 10.6, omega: 0.45, ph: 0.9, s: 1.4 },
       { c: archCenter, rx: 9.0, rz: 7.6, y: 11.7, omega: -0.38, ph: 3.0, s: 1.3 },
-      { c: archCenter, rx: 10.5, rz: 9.0, y: 12.8, omega: 0.34, ph: 5.1, s: 1.35 }
+      { c: archCenter, rx: 10.5, rz: 9.0, y: 12.8, omega: 0.34, ph: 5.1, s: 1.35 },
+      { c: islandRecords[0]?.group.position || lighthousePos, rx: 8.0, rz: 6.4, y: 11.4, omega: 0.44, ph: 1.3, s: 1.2 },
+      { c: islandRecords[2]?.group.position || lighthousePos, rx: 9.2, rz: 7.1, y: 12.0, omega: -0.41, ph: 3.2, s: 1.25 },
+      { c: islandRecords[4]?.group.position || lighthousePos, rx: 8.7, rz: 7.4, y: 11.7, omega: 0.4, ph: 5.3, s: 1.2 }
     ];
     gulls.forEach((g, i) => {
       g.flapSpeed = 8.6 + (i % 3) * 0.7;
@@ -1487,6 +1554,23 @@
     const gullBodyMesh = makeInstanced(gullBodyGeo, gullMat, gulls.length, true);
     const gullLeftMesh = makeInstanced(makeWingGeo(-1), gullMat, gulls.length, true);
     const gullRightMesh = makeInstanced(makeWingGeo(1), gullMat, gulls.length, true);
+    const gullPickMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
+    const gullPickGeometry = new THREE.SphereGeometry(1.35, 8, 6);
+    const gullTargets = gulls.map((g, index) => {
+      const target = new THREE.Mesh(gullPickGeometry, gullPickMaterial);
+      target.name = `playfulGull${index}`;
+      target.userData.playfulGullIndex = index;
+      root.add(target);
+      return target;
+    });
+    const parachuteMaterial = new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.DoubleSide });
+    const parachuteGeometry = new THREE.SphereGeometry(0.65, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+    const parachutes = gulls.map(() => {
+      const canopy = new THREE.Mesh(parachuteGeometry, parachuteMaterial);
+      canopy.visible = false;
+      root.add(canopy);
+      return canopy;
+    });
     const wingPivotL = new THREE.Matrix4().makeTranslation(-0.1, 0.06, 0.04);
     const wingPivotR = new THREE.Matrix4().makeTranslation(0.1, 0.06, 0.04);
     const wingRot = new THREE.Matrix4();
@@ -1498,11 +1582,14 @@
         const sign = g.omega > 0 ? 1 : -1;
         const x = g.c.x + Math.cos(th) * g.rx;
         const z = g.c.z + Math.sin(th) * g.rz;
-        const y = g.y + Math.sin(t * 0.8 + g.ph) * 0.6;
+        const fallAge = t - (g.fallStart ?? -99);
+        const falling = fallAge >= 0 && fallAge < 2.4;
+        const fallDrop = falling ? Math.sin(Math.PI * fallAge / 2.4) ** 2 * 5 : 0;
+        const y = g.y + Math.sin(t * 0.8 + g.ph) * 0.6 - fallDrop;
         const vx = -Math.sin(th) * g.rx * sign;
         const vz = Math.cos(th) * g.rz * sign;
         dummy.rotation.order = "YXZ";
-        setDummy(x, y, z, 0, Math.atan2(vx, vz), -sign * 0.32, g.s);
+        setDummy(x, y, z, 0, Math.atan2(vx, vz), -sign * 0.32 + (falling ? fallAge * 7 : 0), g.s);
         dummy.rotation.order = "XYZ";
         tmpM2.copy(dummy.matrix);
         gullBodyMesh.setMatrixAt(i, tmpM2);
@@ -1514,6 +1601,9 @@
         wingRot.makeRotationZ(flap);
         tmpM.multiplyMatrices(tmpM2, wingPivotR).multiply(wingRot);
         gullRightMesh.setMatrixAt(i, tmpM);
+        gullTargets[i].position.set(x, y, z);
+        parachutes[i].visible = falling;
+        if (falling) parachutes[i].position.set(x, y + 1.15, z);
       }
       gullBodyMesh.instanceMatrix.needsUpdate = true;
       gullLeftMesh.instanceMatrix.needsUpdate = true;
@@ -1658,7 +1748,6 @@
       }
     }
 
-    let lastT = null;
     function update(t) {
       const dt = lastT === null ? 0.016 : Math.min(0.1, Math.max(0, t - lastT));
       lastT = t;
@@ -1671,6 +1760,7 @@
       applyNightMix(nightMix, t);
       updateWaveRings(t);
       updateCruisers(t);
+      updateSeaFriends(t);
       updateBuoys(t);
       updateFish(t);
       updateDolphins(t, dt);
@@ -1686,6 +1776,17 @@
     return {
       root,
       update,
+      pickPlayfulTarget: (raycaster) => {
+        const targets = duckCruiser ? [...duckCruiser.pivot.children.filter((obj) => obj.isMesh), ...gullTargets] : gullTargets;
+        const hit = raycaster.intersectObjects(targets, false)[0];
+        if (!hit) return null;
+        const index = hit.object.userData.playfulGullIndex;
+        return Number.isInteger(index) ? { type: "gull", index, distance: hit.distance } : { type: "duck", distance: hit.distance };
+      },
+      triggerDuckCry: makeDuckCry,
+      triggerGullFall: (index) => {
+        if (gulls[index]) gulls[index].fallStart = lastT || 0;
+      },
       setNight,
       snapNight: (n) => {
         night = !!n;

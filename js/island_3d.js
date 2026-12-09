@@ -13886,11 +13886,17 @@
       }
     }
 
+    // 小鴨與海鷗的趣味點擊物件由海洋模組提供，不改變島嶼的既有點擊區。
+    const playful = oceanEnv?.pickPlayfulTarget?.(raycaster);
+
     // 2. 偵測天穹試煉浮島（含解封後之島下光束與懸空星階）、7 大主課程島嶼、中央聖殿島與 7 座主題 NPC 島
     const pickRoots = citadelAscensionGroup.visible
       ? [aetherCitadelGroup, citadelAscensionGroup, ...islandsGroup.children, mysteryReefGroup, ...npcIsletGroup.children]
       : [aetherCitadelGroup, ...islandsGroup.children, mysteryReefGroup, ...npcIsletGroup.children];
     const hits = raycaster.intersectObjects(pickRoots, true);
+    if (playful && (!hits.length || playful.distance < hits[0].distance)) {
+      return { type: "playful", target: playful };
+    }
     const hasCitadelHit = hits.some((h) => isAetherCitadelHit(h.object));
     for (let i = 0; i < hits.length; i++) {
       const obj = hits[i].object;
@@ -14216,6 +14222,16 @@
     if (picked.type === "npc" && picked.npc) {
       // 點擊島嶼守護 NPC：鏡頭不切換，直接於該 NPC 頭頂上方彈出圓角動森風對話框
       showNpcSpeechBubble(picked.npc);
+      const hint = npcSpeechBubbleEl.querySelector(".npc-bubble-hint");
+      if (hint) hint.textContent = "😵 哎呀，跌坐一下就站起來！再點我還能換一句話。";
+      picked.npc.fallStart = clock.getElapsedTime();
+      picked.npc.talkBounceStart = -99;
+      return;
+    }
+
+    if (picked.type === "playful") {
+      if (picked.target.type === "duck") window.PlayfulWorld?.openDuck();
+      if (picked.target.type === "gull") window.PlayfulWorld?.openGull(picked.target.index);
       return;
     }
 
@@ -14271,6 +14287,7 @@
         ringRadius,
         isNight
       });
+      window.PlayfulWorld?.setOceanEnvironment(oceanEnv);
     } catch (err) {
       console.warn("[oceanEnvironment] 初始化失敗，已略過環境生態層：", err);
       oceanEnv = null;
@@ -16372,6 +16389,13 @@
       }
 
       npc.root.position.set(worldX, baseIslandY + extraHoverY + talkHop, worldZ);
+      const fallAge = t - (npc.fallStart ?? -99);
+      if (fallAge >= 0 && fallAge < 1.2) {
+        const tumble = Math.sin(Math.PI * fallAge / 1.2);
+        npc.bodyPivot.rotation.z += tumble * 0.62;
+        npc.headPivot.rotation.z -= tumble * 0.18;
+        npc.root.position.y -= tumble * 0.24;
+      }
     });
 
     // 4b. 島嶼生態小動物自主動態（隨機走動、停頓、低頭覓食、Q 版小跳躍與碼頭迎賓「！」歡呼跳躍 2 次）
