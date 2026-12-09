@@ -807,7 +807,7 @@
     const cruisers = [
       { ...createWoodenSailboat(), curve: buildSeaLoop(79.0, 1.6, 3, 0.4, true), velocity: 2.6, u0: 0.18, float: 0.02, ph: 0.3, rollAmp: 0.07 },
       { ...createDataPacketBoat(), curve: buildSeaLoop(84.8, 1.8, 2, 1.7, false), velocity: 3.4, u0: 0.67, float: 0.04, ph: 1.9, rollAmp: 0.04 },
-      { ...createRubberDuck(), curve: buildSeaLoop(90.2, 1.5, 4, 2.9, true), velocity: 1.5, u0: 0.28, float: 0.0, ph: 3.4, rollAmp: 0.09 }
+      { ...createRubberDuck(), curve: buildSeaLoop(90.2, 1.5, 4, 2.9, true), velocity: 1.5, u0: 0.40, float: 0.0, ph: 3.4, rollAmp: 0.09 }
     ];
     cruisers.forEach((b) => {
       b.length = b.curve.getLength();
@@ -816,18 +816,60 @@
       b.tan = new THREE.Vector3();
       root.add(b.holder);
     });
+    const duckCruiser = cruisers.find((b) => b.isDuck);
+    duckCruiser.holder.name = "playfulDuck";
     let lastT = null;
+    const duckSprayMaterial = new THREE.MeshBasicMaterial({ color: 0xbdefff, transparent: true, opacity: 0.9 });
+    const duckSprayGeometry = new THREE.SphereGeometry(0.24, 6, 4);
+    const duckSpray = Array.from({ length: 12 }, (_, i) => {
+      const drop = new THREE.Mesh(duckSprayGeometry, duckSprayMaterial);
+      drop.visible = false;
+      duckCruiser.holder.add(drop);
+      return { drop, angle: (i / 12) * TAU };
+    });
+    function tapDuck() {
+      const t = lastT || 0;
+      const quickLap = t - (duckCruiser.lastTapAt ?? -99) < 0.48;
+      duckCruiser.lastTapAt = quickLap ? -99 : t;
+      duckCruiser.boostUntil = t + 2;
+      if (quickLap) {
+        duckCruiser.lapStart = t;
+        duckCruiser.lapFrom = duckCruiser.travelU ?? duckCruiser.u0;
+        duckCruiser.sprayUntil = t + 1.5;
+      }
+      return quickLap ? "lap" : "boost";
+    }
 
     function updateCruisers(t) {
       for (let i = 0; i < cruisers.length; i++) {
         const b = cruisers[i];
-        const u = (((b.u0 + t * b.speed) % 1) + 1) % 1;
+        const dt = b.lastTravelT === undefined ? 0 : Math.min(0.1, Math.max(0, t - b.lastTravelT));
+        b.lastTravelT = t;
+        if (b.travelU === undefined) b.travelU = b.u0;
+        if (b.isDuck && b.lapStart !== undefined) {
+          const lapProgress = Math.min(1, (t - b.lapStart) / 1.4);
+          b.travelU = b.lapFrom + lapProgress;
+          if (lapProgress >= 1) b.lapStart = undefined;
+        } else {
+          b.travelU += dt * b.speed * (b.isDuck && t < (b.boostUntil || 0) ? 3.3 : 1);
+        }
+        const u = ((b.travelU % 1) + 1) % 1;
         b.curve.getPointAt(u, b.p);
         b.curve.getTangentAt(u, b.tan);
         b.holder.position.set(b.p.x, waveY(b.p.x, b.p.z, t) * 0.85 + b.float, b.p.z);
         b.holder.rotation.y = Math.atan2(b.tan.x, b.tan.z);
         b.pivot.rotation.z = Math.sin(t * 1.3 + b.ph) * b.rollAmp;
         b.pivot.rotation.x = Math.cos(t * 1.1 + b.ph) * b.rollAmp * 0.6;
+        if (b.isDuck) {
+          const spraying = t < (b.sprayUntil || 0);
+          duckSpray.forEach(({ drop, angle }, i) => {
+            drop.visible = spraying;
+            if (spraying) {
+              const age = (t - (b.sprayUntil - 1.5)) * 3 + i * 0.24;
+              drop.position.set(Math.cos(angle) * (3.2 + age * 0.65), 3.1 + Math.sin(age * 2.5) * 1.4, Math.sin(angle) * (3.2 + age * 0.65));
+            }
+          });
+        }
         b.wake.scale.z = (b.wake.userData.baseZ || (b.wake.userData.baseZ = b.wake.scale.z)) * (1 + Math.sin(t * 3.1 + b.ph) * 0.06);
         if (b.cubes) {
           b.cubes.forEach((cube, k) => {
@@ -1757,11 +1799,13 @@
       root,
       update,
       pickPlayfulTarget: (raycaster) => {
-        const hit = raycaster.intersectObjects(gullTargets, false)[0];
+        const targets = duckCruiser ? [...duckCruiser.pivot.children.filter((obj) => obj.isMesh), ...gullTargets] : gullTargets;
+        const hit = raycaster.intersectObjects(targets, false)[0];
         if (!hit) return null;
         const index = hit.object.userData.playfulGullIndex;
-        return Number.isInteger(index) ? { type: "gull", index, distance: hit.distance } : null;
+        return Number.isInteger(index) ? { type: "gull", index, distance: hit.distance } : { type: "duck", distance: hit.distance };
       },
+      tapDuck,
       triggerGullFall: (index) => {
         if (gulls[index]) gulls[index].fallStart = lastT || 0;
       },

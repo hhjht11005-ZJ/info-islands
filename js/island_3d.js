@@ -8865,6 +8865,30 @@
   npcIsletGroup.name = "npcIslets";
   scene.add(npcIsletGroup);
   const npcIslandRecords = [];
+  const cannonNpcRoots = [];
+
+  // 外圍砲台小島：獨立於課程島，不參與完成度、建築升級或成績。
+  const cannonIslet = new THREE.Group();
+  cannonIslet.name = "cannonIslet";
+  cannonIslet.position.set(96, 0, -38);
+  scene.add(cannonIslet);
+  const cannonSand = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 6.5, 1.2, 14), new THREE.MeshStandardMaterial({ color: 0xf4d99a, roughness: 0.9 }));
+  cannonSand.position.y = 0.55;
+  cannonIslet.add(cannonSand);
+  const cannonGrass = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.1, 0.5, 14), new THREE.MeshStandardMaterial({ color: 0x54ae80, roughness: 0.9 }));
+  cannonGrass.position.y = 1.3;
+  cannonIslet.add(cannonGrass);
+  const cannonBase = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.5, 0.7, 10), new THREE.MeshStandardMaterial({ color: 0x785840, metalness: 0.1 }));
+  cannonBase.position.y = 1.9;
+  cannonIslet.add(cannonBase);
+  const cannonBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 3.4, 10), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.4 }));
+  cannonBarrel.rotation.x = Math.PI / 2 - 0.25;
+  cannonBarrel.position.set(0, 2.6, 1.15);
+  cannonIslet.add(cannonBarrel);
+  const cannonLabel = createLabelSprite("🎯", "砲台小島", "點擊進入瞄準", "#f59e0b", false);
+  cannonLabel.scale.set(8.5, 2.6, 1);
+  cannonLabel.position.set(0, 7.2, 0);
+  cannonIslet.add(cannonLabel);
 
   const isletSandGeo = createRoundedCylinderGeometry(3.6, 4.2, 1.3, 0.35, 12);
   const isletTurfGeo = createRoundedCylinderGeometry(3.1, 3.45, 0.8, 0.35, 12);
@@ -9006,6 +9030,7 @@
   }
 
   function addNpcIdle(npc, phase, opts = {}) {
+    cannonNpcRoots.push(npc.root);
     expansionAnims.push((t) => {
       const baseY = npc.baseY || 0;
       if (opts.seated) {
@@ -13354,6 +13379,167 @@
 
   const raycaster = new THREE.Raycaster();
   const pointerNDC = new THREE.Vector2();
+  const cannonMode = { active: false, savedZoom: 1, aimX: window.innerWidth / 2, aimY: window.innerHeight / 2, drag: null, suppressClick: false };
+  const cannonEffects = [];
+  const cannonEntryBtn = document.createElement("button");
+  cannonEntryBtn.type = "button";
+  cannonEntryBtn.id = "cannonEntryBtn";
+  cannonEntryBtn.className = "cannon-entry-btn";
+  cannonEntryBtn.textContent = "🎯 砲台小島";
+  document.body.appendChild(cannonEntryBtn);
+  const cannonOverlay = document.createElement("div");
+  cannonOverlay.id = "cannonAimOverlay";
+  cannonOverlay.className = "cannon-aim-overlay";
+  cannonOverlay.hidden = true;
+  cannonOverlay.innerHTML = `<div class="cannon-aim-head"><strong>🎯 砲台小島 · 移動瞄準，點擊發射</strong><button type="button" id="cannonExitBtn">✕ 離開</button></div><div class="cannon-reticle" id="cannonReticle" aria-hidden="true">⊕</div><div class="cannon-impact" id="cannonImpact" aria-hidden="true"></div><button type="button" id="cannonFireBtn">💥 發射</button><p class="cannon-aim-note">拖曳可巡視場景 · 命中約 3 秒恢復</p>`;
+  document.body.appendChild(cannonOverlay);
+  function enterCannonMode() {
+    if (cannonMode.active || !document.getElementById("viewMap")?.classList.contains("active") || isLoginModalOpen() || isAnyBlockingModalOpen() || (window.isTeacherCockpitOpen && window.isTeacherCockpitOpen())) return;
+    cannonMode.active = true;
+    cannonMode.savedZoom = camera.zoom;
+    cameraFocusState.active = false;
+    cameraIntroState.active = false;
+    controls.enabled = false;
+    cannonOverlay.hidden = false;
+    cannonEntryBtn.hidden = true;
+    updateCannonAim(cannonMode.aimX, cannonMode.aimY);
+  }
+  function leaveCannonMode() {
+    if (!cannonMode.active) return;
+    cannonMode.active = false;
+    camera.zoom = cannonMode.savedZoom;
+    camera.updateProjectionMatrix();
+    controls.enabled = true;
+    cannonOverlay.hidden = true;
+    cannonEntryBtn.hidden = false;
+  }
+  function updateCannonAim(x, y) {
+    cannonMode.aimX = x;
+    cannonMode.aimY = y;
+    const rect = renderer.domElement.getBoundingClientRect();
+    const nx = Math.min(1, Math.abs((x - rect.left) / rect.width * 2 - 1));
+    camera.zoom = cannonMode.savedZoom * (1.4 + (1 - nx) * 0.35);
+    camera.updateProjectionMatrix();
+    const reticle = cannonOverlay.querySelector("#cannonReticle");
+    reticle.style.left = `${x}px`;
+    reticle.style.top = `${y}px`;
+  }
+  function isCannonDescendant(object, root) {
+    for (let current = object; current; current = current.parent) if (current === root) return true;
+    return false;
+  }
+  function findCannonCharacter(object) {
+    const guardian = findGuardianNPCFromHit(object);
+    if (guardian) return guardian.root;
+    if (isCannonDescendant(object, studentChar.root)) return studentChar.root;
+    const critter = islandCritters.find((candidate) => isCannonDescendant(object, candidate.root));
+    if (critter) return critter.root;
+    return cannonNpcRoots.find((root) => isCannonDescendant(object, root)) || null;
+  }
+  function markCannonDamage(object, characterRoot) {
+    const target = characterRoot || object;
+    if (!target) return;
+    const existing = cannonEffects.find((effect) => effect.target === target);
+    if (existing) { existing.start = clock.getElapsedTime(); return; }
+    const material = !characterRoot && target.isMesh && !Array.isArray(target.material) && target.material?.color ? target.material : null;
+    if (material) {
+      target.material = material.clone();
+      target.material.color.multiplyScalar(0.52);
+    }
+    cannonEffects.push({ target, isCharacter: !!characterRoot, start: clock.getElapsedTime(), baseY: target.position.y, baseRotZ: target.rotation.z, baseScaleY: target.scale.y, material });
+  }
+  function fireCannon(x = cannonMode.aimX, y = cannonMode.aimY) {
+    if (!cannonMode.active) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointerNDC.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(pointerNDC, camera);
+    const targets = [...guardianNPCsGroup.children, ...islandsGroup.children, ...npcIsletGroup.children, mysteryReefGroup, aetherCitadelGroup, cannonIslet, studentChar.root];
+    if (oceanEnv?.root) targets.push(oceanEnv.root);
+    const hit = raycaster.intersectObjects(targets, true).find(({ object }) => object.visible && object.type !== "Sprite" && (!object.material || object.material.opacity === undefined || object.material.opacity > 0.15));
+    if (hit) {
+      const characterRoot = findCannonCharacter(hit.object);
+      markCannonDamage(hit.object, characterRoot);
+    }
+    const impact = cannonOverlay.querySelector("#cannonImpact");
+    impact.textContent = hit ? "💥" : "💦";
+    impact.style.left = `${x}px`;
+    impact.style.top = `${y}px`;
+    impact.classList.remove("show");
+    void impact.offsetWidth;
+    impact.classList.add("show");
+  }
+  function updateCannonEffects(t) {
+    for (let i = cannonEffects.length - 1; i >= 0; i--) {
+      const effect = cannonEffects[i];
+      const u = Math.min(1, (t - effect.start) / 3);
+      if (u >= 1) {
+        effect.target.rotation.z = effect.baseRotZ;
+        if (!effect.isCharacter) {
+          effect.target.position.y = effect.baseY;
+          effect.target.scale.y = effect.baseScaleY;
+        }
+        if (effect.material) {
+          effect.target.material.dispose();
+          effect.target.material = effect.material;
+        }
+        cannonEffects.splice(i, 1);
+        continue;
+      }
+      effect.target.rotation.z = effect.baseRotZ + Math.sin(u * Math.PI * 11) * 0.23 * (1 - u);
+      if (effect.isCharacter) effect.target.position.y += Math.sin(Math.PI * u) * 2.7;
+      else {
+        effect.target.position.y = effect.baseY - Math.sin(Math.PI * u) * 0.45;
+        effect.target.scale.y = effect.baseScaleY * (0.72 + 0.28 * u);
+      }
+    }
+  }
+  cannonEntryBtn.addEventListener("click", enterCannonMode);
+  cannonOverlay.querySelector("#cannonExitBtn").addEventListener("click", leaveCannonMode);
+  cannonOverlay.querySelector("#cannonFireBtn").addEventListener("click", () => fireCannon());
+  cannonOverlay.addEventListener("pointermove", (event) => {
+    if (!cannonMode.active || event.target !== cannonOverlay) return;
+    const drag = cannonMode.drag;
+    if (drag && drag.pointerId === event.pointerId) {
+      const dx = event.clientX - drag.lastX;
+      const dy = event.clientY - drag.lastY;
+      drag.lastX = event.clientX;
+      drag.lastY = event.clientY;
+      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 7) drag.moved = true;
+      if (drag.moved) {
+        const distance = camera.position.distanceTo(controls.target);
+        const factor = (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / renderer.domElement.clientHeight / camera.zoom * 2.2;
+        const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0).setY(0).normalize();
+        const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1).setY(0).normalize();
+        const pan = right.multiplyScalar(-dx * factor).add(up.multiplyScalar(dy * factor));
+        camera.position.add(pan);
+        controls.target.add(pan);
+      }
+    }
+    updateCannonAim(event.clientX, event.clientY);
+  });
+  cannonOverlay.addEventListener("pointerdown", (event) => {
+    if (cannonMode.active && event.target === cannonOverlay) {
+      cannonMode.drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, moved: false };
+      cannonOverlay.setPointerCapture(event.pointerId);
+      updateCannonAim(event.clientX, event.clientY);
+    }
+  });
+  cannonOverlay.addEventListener("pointerup", (event) => {
+    if (cannonMode.drag?.pointerId === event.pointerId) {
+      cannonMode.suppressClick = cannonMode.drag.moved;
+      cannonMode.drag = null;
+      cannonOverlay.releasePointerCapture(event.pointerId);
+    }
+  });
+  cannonOverlay.addEventListener("click", (event) => {
+    if (event.target === cannonOverlay && !cannonMode.suppressClick) fireCannon(event.clientX, event.clientY);
+    cannonMode.suppressClick = false;
+  });
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && cannonMode.active) leaveCannonMode(); });
+  document.addEventListener("ii:logout", leaveCannonMode);
+  document.addEventListener("click", (event) => {
+    if (cannonMode.active && event.target.closest("#viewChips [data-view]") && !document.getElementById("viewMap")?.classList.contains("active")) leaveCannonMode();
+  });
   const MOVE_DURATION = 1.2; // 1.2 秒內沿曲線平滑跑向目標碼頭
 
   const moveState = {
@@ -13875,13 +14061,15 @@
     updatePointerNDC(event);
     raycaster.setFromCamera(pointerNDC, camera);
 
+    const cannonHit = raycaster.intersectObjects(cannonIslet.children, true)[0];
+
     // 1. 優先偵測是否點擊或懸停於任意【島嶼守護 NPC】（避免被上方懸浮島名牌 Sprite 遮擋）
     const npcHits = raycaster.intersectObjects(guardianNPCsGroup.children, true);
     for (let i = 0; i < npcHits.length; i++) {
       const obj = npcHits[i].object;
       if (obj.type === "Sprite") continue;
       const npc = findGuardianNPCFromHit(obj);
-      if (npc) {
+      if (npc && (!cannonHit || npcHits[i].distance < cannonHit.distance)) {
         return { type: "npc", npc };
       }
     }
@@ -13894,6 +14082,8 @@
       ? [aetherCitadelGroup, citadelAscensionGroup, ...islandsGroup.children, mysteryReefGroup, ...npcIsletGroup.children]
       : [aetherCitadelGroup, ...islandsGroup.children, mysteryReefGroup, ...npcIsletGroup.children];
     const hits = raycaster.intersectObjects(pickRoots, true);
+    const nearestOther = Math.min(playful?.distance ?? Infinity, hits[0]?.distance ?? Infinity);
+    if (cannonHit && cannonHit.distance < nearestOther) return { type: "cannon" };
     if (playful && (!hits.length || playful.distance < hits[0].distance)) {
       return { type: "playful", target: playful };
     }
@@ -14184,6 +14374,10 @@
   });
 
   renderer.domElement.addEventListener("pointermove", (e) => {
+    if (cannonMode.active) {
+      updateCannonAim(e.clientX, e.clientY);
+      return;
+    }
     if (window.isTeacherCockpitOpen && window.isTeacherCockpitOpen()) return;
     const picked = pickSceneTargetAtEvent(e);
     hoveredGuardianNpc = picked && picked.type === "npc" ? picked.npc : null;
@@ -14209,6 +14403,11 @@
     // 區分視角拖曳與點擊（移動距離小於 7px 視為點擊）
     if (dist > 7 || dt > 750) return;
 
+    if (cannonMode.active) {
+      fireCannon(e.clientX, e.clientY);
+      return;
+    }
+
     const picked = pickSceneTargetAtEvent(e);
     if (!picked) {
       hideNpcSpeechBubble();
@@ -14229,6 +14428,12 @@
 
     if (picked.type === "playful") {
       if (picked.target.type === "gull") oceanEnv?.triggerGullFall?.(picked.target.index);
+      if (picked.target.type === "duck") oceanEnv?.tapDuck?.();
+      return;
+    }
+
+    if (picked.type === "cannon") {
+      enterCannonMode();
       return;
     }
 
@@ -16786,6 +16991,7 @@
       updateNpcBubbleScreenPosition();
     }
 
+    updateCannonEffects(t);
     renderer.render(scene, camera);
     hasRenderedInitialFullFrame = true;
   }

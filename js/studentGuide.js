@@ -49,7 +49,7 @@
       <details><summary>③ 星幣、兌換券與裝備</summary><p>鎖定角色後，完成符合條件的挑戰可取得獎勵。到「學習成果 → 神裝商店」查看星幣與初階、進階、大師券的餘額，並確認裝備所需數量再兌換。</p><button type="button" data-guide="shop">前往神裝商店</button></details>
       <details><summary>④ 成果、徽章與排行榜</summary><p>「學習成果」可看角色、進度、雷達圖及徽章；「年級風雲榜」可切換本校／全國及年級。榜單會隱藏部分姓名，保護學生隱私。</p><button type="button" data-guide="results">查看學習成果</button><button type="button" data-guide="leaderboard">查看年級風雲榜</button></details>
       <details><summary>⑤ 島嶼實作與進階挑戰</summary><p>部分島嶼提供微實作、島嶼任務及進階試煉。先閱讀該頁的任務說明，完成後再查看成果與獎勵；解鎖條件會在畫面中提示。</p></details>
-      <details><summary>⑥ 地圖角色互動</summary><p>在 3D 地圖點海鷗，牠會短暫下墜後飛起；點主題島守護 NPC，牠會高興地跳起來並與你說話。這些互動不影響測驗成績及星幣。</p></details>
+      <details><summary>⑥ 地圖角色互動</summary><p>在 3D 地圖點海鷗，牠會短暫下墜後飛起；點主題島守護 NPC，牠會高興地跳起來並與你說話。點黃色小鴨會加速，快速點兩下會繞圈噴水。點外海的「砲台小島」或左下角入口可進入瞄準；拖曳可巡視場景，移動準星並點擊發射。人物會被擊飛、建築會短暫變形，約 3 秒後恢復。這些互動不影響測驗成績及星幣。</p></details>
       <details><summary>⑦ 教師使用</summary><p>老師可從登入頁的「教師入口」進入教師戰情室，查看班級進度、名冊、錯題與任務派發。帳號或密碼問題請由任課教師處理。</p></details>
     </div>
   </section>`;
