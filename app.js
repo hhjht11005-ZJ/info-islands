@@ -37,8 +37,6 @@
     state.view = v;
     [...$("#viewChips").children].forEach(c => c.classList.toggle("active", c.dataset.view === v));
     document.querySelectorAll(".view").forEach(el => el.classList.toggle("active", el.id === "view" + v[0].toUpperCase() + v.slice(1)));
-    const playfulButton = document.getElementById("playfulWorldBtn");
-    if (playfulButton) playfulButton.hidden = v !== "map";
   };
 
   /* ---------- map ---------- */

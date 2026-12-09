@@ -7170,32 +7170,6 @@ body.has-teacher-cockpit-dock .cloud-task-card { bottom: 76px; }
 .student-tour-card p { margin: 5px 0; line-height: 1.5; font-size: .9rem; }
 .student-tour-card .student-guide-actions { margin-top: 9px; }
 
-/* 地圖趣味互動：觸控與 2D 地圖也可使用的入口 */
-.playful-world-open { position: fixed; left: max(14px, env(safe-area-inset-left)); bottom: 64px; z-index: 31; pointer-events: auto; border: 1px solid #fde68a; border-radius: 999px; padding: 9px 14px; background: #124c69; color: #fff; font-weight: 900; box-shadow: 0 5px 20px rgba(0, 20, 42, .4); }
-.playful-world-open[hidden] { display: none; }
-.playful-world-open:hover { background: #086f8e; }
-.playful-world-modal[hidden] { display: none !important; }
-.playful-world-modal { position: fixed; inset: 0; z-index: 10030; display: grid; place-items: center; padding: 14px; background: rgba(3, 18, 39, .72); backdrop-filter: blur(5px); }
-.playful-world-card { position: relative; width: min(520px, 100%); max-height: calc(100dvh - 28px); overflow-y: auto; border: 2px solid #ffd166; border-radius: 22px; padding: 22px; background: linear-gradient(155deg, #fff9e8, #dff4f5); color: #18364d; box-shadow: 0 20px 60px rgba(0, 0, 0, .4); text-align: center; }
-.playful-world-card h2 { margin: 3px 0 10px; font-size: 1.5rem; }
-.playful-world-card p { line-height: 1.5; }
-.playful-kicker { margin: 0; color: #0f766e; font-size: .76rem; font-weight: 900; }
-.playful-close { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; border: 0; border-radius: 50%; background: #cde7eb; font-size: 1.1rem; }
-.playful-menu, .playful-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 16px; }
-.playful-menu button, .playful-actions button { min-height: 44px; border: 1px solid #0f766e; border-radius: 12px; padding: 9px 13px; background: #e5faf2; color: #075950; font-weight: 800; }
-.playful-duck-arena { position: relative; height: min(34dvh, 230px); min-height: 170px; overflow: hidden; border: 2px solid #7dd3fc; border-radius: 18px; background: linear-gradient(#a5e5fb 45%, #0ea5be 46%, #036e9a); }
-#playfulDuckTarget { position: absolute; top: 48%; left: 50%; border: 0; background: transparent; font-size: 4.2rem; transform: translate(-50%, -50%); animation: playful-duck-swim 3s ease-in-out infinite alternate; touch-action: manipulation; }
-#playfulDuckTarget.is-crying { animation-play-state: paused; filter: drop-shadow(0 3px 4px #fff); }
-.playful-counter { font-weight: 800; }
-.playful-bird-scene { position: relative; height: 200px; overflow: hidden; border-radius: 16px; background: linear-gradient(#7dd3fc, #e0f7ff); }
-.playful-bird { position: absolute; left: 46%; top: 15%; font-size: 3rem; animation: playful-bird-land 2.4s ease-in-out both; }
-.playful-canopy { position: absolute; left: 48%; top: 12%; font-size: 2rem; animation: playful-bird-land 2.4s ease-in-out both; }
-.playful-npc-scene { height: 130px; display: grid; place-items: center; font-size: 4rem; animation: playful-npc-fall 1.2s ease-in-out both; }
-@keyframes playful-duck-swim { from { left: 22%; } to { left: 78%; } }
-@keyframes playful-bird-land { 0% { transform: translateY(0) rotate(0); } 50% { transform: translateY(95px) rotate(25deg); } 100% { transform: translateY(0) rotate(0); } }
-@keyframes playful-npc-fall { 0%,100% { transform: rotate(0); } 50% { transform: rotate(55deg) translateY(12px); } }
-@media (max-width: 767px) { .playful-world-open { left: max(10px, env(safe-area-inset-left)); bottom: 56px; padding: 7px 10px; font-size: .76rem; } .playful-world-card { padding: 18px; } .playful-world-card h2 { font-size: 1.24rem; } }
-@media (prefers-reduced-motion: reduce) { #playfulDuckTarget, .playful-bird, .playful-canopy, .playful-npc-scene { animation: none; } }
 .q-avatar-reminder { margin: 0 0 14px; border: 1px solid #fbbf24; border-radius: 12px; padding: 12px; background: rgba(120, 53, 15, .48); color: #fff3c2; line-height: 1.5; }
 .q-avatar-reminder p { margin: 4px 0 9px; font-size: .88rem; }
 .q-avatar-reminder button { min-height: 40px; border: 1px solid #fcd34d; border-radius: 10px; padding: 7px 12px; background: #fef3c7; color: #713f12; font-weight: 800; }

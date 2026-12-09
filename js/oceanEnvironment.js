@@ -740,7 +740,6 @@
     function createRubberDuck() {
       const holder = new THREE.Group();
       const pivot = new THREE.Group();
-      pivot.name = "playfulDuck";
       holder.add(pivot);
       const duckGeo = mergeParts([
         { geo: new THREE.SphereGeometry(1, 14, 10), color: 0xffd60a, pos: [0, 0.5, 0], scale: [1.45, 0.95, 1.85] },
@@ -817,11 +816,7 @@
       b.tan = new THREE.Vector3();
       root.add(b.holder);
     });
-    const duckCruiser = cruisers.find((b) => b.isDuck);
     let lastT = null;
-    function makeDuckCry() {
-      if (duckCruiser) duckCruiser.cryUntil = (lastT || 0) + 2.3;
-    }
 
     function updateCruisers(t) {
       for (let i = 0; i < cruisers.length; i++) {
@@ -833,11 +828,6 @@
         b.holder.rotation.y = Math.atan2(b.tan.x, b.tan.z);
         b.pivot.rotation.z = Math.sin(t * 1.3 + b.ph) * b.rollAmp;
         b.pivot.rotation.x = Math.cos(t * 1.1 + b.ph) * b.rollAmp * 0.6;
-        if (b.isDuck) {
-          const crying = (b.cryUntil || 0) > t;
-          b.pivot.rotation.z += crying ? Math.sin(t * 13) * 0.17 : 0;
-          b.pivot.scale.y = crying ? 1.75 * (0.91 + Math.sin(t * 16) * 0.035) : 1.75;
-        }
         b.wake.scale.z = (b.wake.userData.baseZ || (b.wake.userData.baseZ = b.wake.scale.z)) * (1 + Math.sin(t * 3.1 + b.ph) * 0.06);
         if (b.cubes) {
           b.cubes.forEach((cube, k) => {
@@ -1555,21 +1545,13 @@
     const gullLeftMesh = makeInstanced(makeWingGeo(-1), gullMat, gulls.length, true);
     const gullRightMesh = makeInstanced(makeWingGeo(1), gullMat, gulls.length, true);
     const gullPickMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
-    const gullPickGeometry = new THREE.SphereGeometry(1.35, 8, 6);
+    const gullPickGeometry = new THREE.SphereGeometry(2.0, 8, 6);
     const gullTargets = gulls.map((g, index) => {
       const target = new THREE.Mesh(gullPickGeometry, gullPickMaterial);
       target.name = `playfulGull${index}`;
       target.userData.playfulGullIndex = index;
       root.add(target);
       return target;
-    });
-    const parachuteMaterial = new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.DoubleSide });
-    const parachuteGeometry = new THREE.SphereGeometry(0.65, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
-    const parachutes = gulls.map(() => {
-      const canopy = new THREE.Mesh(parachuteGeometry, parachuteMaterial);
-      canopy.visible = false;
-      root.add(canopy);
-      return canopy;
     });
     const wingPivotL = new THREE.Matrix4().makeTranslation(-0.1, 0.06, 0.04);
     const wingPivotR = new THREE.Matrix4().makeTranslation(0.1, 0.06, 0.04);
@@ -1589,7 +1571,7 @@
         const vx = -Math.sin(th) * g.rx * sign;
         const vz = Math.cos(th) * g.rz * sign;
         dummy.rotation.order = "YXZ";
-        setDummy(x, y, z, 0, Math.atan2(vx, vz), -sign * 0.32 + (falling ? fallAge * 7 : 0), g.s);
+        setDummy(x, y, z, 0, Math.atan2(vx, vz), -sign * 0.32, g.s);
         dummy.rotation.order = "XYZ";
         tmpM2.copy(dummy.matrix);
         gullBodyMesh.setMatrixAt(i, tmpM2);
@@ -1602,8 +1584,6 @@
         tmpM.multiplyMatrices(tmpM2, wingPivotR).multiply(wingRot);
         gullRightMesh.setMatrixAt(i, tmpM);
         gullTargets[i].position.set(x, y, z);
-        parachutes[i].visible = falling;
-        if (falling) parachutes[i].position.set(x, y + 1.15, z);
       }
       gullBodyMesh.instanceMatrix.needsUpdate = true;
       gullLeftMesh.instanceMatrix.needsUpdate = true;
@@ -1777,13 +1757,11 @@
       root,
       update,
       pickPlayfulTarget: (raycaster) => {
-        const targets = duckCruiser ? [...duckCruiser.pivot.children.filter((obj) => obj.isMesh), ...gullTargets] : gullTargets;
-        const hit = raycaster.intersectObjects(targets, false)[0];
+        const hit = raycaster.intersectObjects(gullTargets, false)[0];
         if (!hit) return null;
         const index = hit.object.userData.playfulGullIndex;
-        return Number.isInteger(index) ? { type: "gull", index, distance: hit.distance } : { type: "duck", distance: hit.distance };
+        return Number.isInteger(index) ? { type: "gull", index, distance: hit.distance } : null;
       },
-      triggerDuckCry: makeDuckCry,
       triggerGullFall: (index) => {
         if (gulls[index]) gulls[index].fallStart = lastT || 0;
       },
