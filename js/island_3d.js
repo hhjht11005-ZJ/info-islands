@@ -13381,6 +13381,7 @@
   const pointerNDC = new THREE.Vector2();
   const cannonMode = { active: false, savedZoom: 1, aimX: window.innerWidth / 2, aimY: window.innerHeight / 2, drag: null, suppressClick: false };
   const cannonEffects = [];
+  const cannonShots = new Set();
   const cannonEntryBtn = document.createElement("button");
   cannonEntryBtn.type = "button";
   cannonEntryBtn.id = "cannonEntryBtn";
@@ -13407,6 +13408,11 @@
   function leaveCannonMode() {
     if (!cannonMode.active) return;
     cannonMode.active = false;
+    cannonShots.forEach((shot) => {
+      cancelAnimationFrame(shot.frame);
+      shot.element.remove();
+    });
+    cannonShots.clear();
     camera.zoom = cannonMode.savedZoom;
     camera.updateProjectionMatrix();
     controls.enabled = true;
@@ -13436,17 +13442,68 @@
     if (critter) return critter.root;
     return cannonNpcRoots.find((root) => isCannonDescendant(object, root)) || null;
   }
+  function findCannonDamageTarget(object) {
+    const island = findIslandRecordFromHit(object);
+    const stage = island?.stageSys;
+    if (stage) {
+      const tier = [stage.tier1Group, stage.tier2Group, stage.tier3Group]
+        .find((group) => group && isCannonDescendant(object, group));
+      if (tier) return tier;
+    }
+    return object;
+  }
   function markCannonDamage(object, characterRoot) {
-    const target = characterRoot || object;
+    const target = characterRoot || findCannonDamageTarget(object);
     if (!target) return;
     const existing = cannonEffects.find((effect) => effect.target === target);
     if (existing) { existing.start = clock.getElapsedTime(); return; }
-    const material = !characterRoot && target.isMesh && !Array.isArray(target.material) && target.material?.color ? target.material : null;
+    const material = !characterRoot && object.isMesh && !Array.isArray(object.material) && object.material?.color ? object.material : null;
     if (material) {
-      target.material = material.clone();
-      target.material.color.multiplyScalar(0.52);
+      object.material = material.clone();
+      object.material.color.multiplyScalar(0.32);
     }
-    cannonEffects.push({ target, isCharacter: !!characterRoot, start: clock.getElapsedTime(), baseY: target.position.y, baseRotZ: target.rotation.z, baseScaleY: target.scale.y, material });
+    cannonEffects.push({
+      target, visualMesh: object, material, isCharacter: !!characterRoot,
+      start: clock.getElapsedTime(),
+      baseX: target.position.x, baseY: target.position.y,
+      baseRotX: target.rotation.x, baseRotZ: target.rotation.z,
+      baseScaleX: target.scale.x, baseScaleY: target.scale.y, baseScaleZ: target.scale.z
+    });
+  }
+  function launchCannonProjectile(x, y, onImpact) {
+    const button = cannonOverlay.querySelector("#cannonFireBtn");
+    const rect = button.getBoundingClientRect();
+    const startX = rect.left + rect.width / 2;
+    const startY = rect.top + rect.height / 2;
+    const angle = Math.atan2(y - startY, x - startX);
+    const element = document.createElement("span");
+    element.className = "cannon-projectile";
+    element.setAttribute("aria-hidden", "true");
+    element.style.left = `${startX}px`;
+    element.style.top = `${startY}px`;
+    element.style.transform = `translate(-50%, -50%) rotate(${angle}rad) scale(1.35)`;
+    cannonOverlay.appendChild(element);
+    const shot = { element, frame: 0 };
+    cannonShots.add(shot);
+    const startedAt = performance.now();
+    const duration = 800;
+    function advance(now) {
+      if (!cannonMode.active) return;
+      const u = Math.min(1, (now - startedAt) / duration);
+      const travel = 1 - (1 - u) * (1 - u);
+      const arc = Math.sin(Math.PI * u) * Math.min(90, Math.hypot(x - startX, y - startY) * 0.14);
+      element.style.left = `${startX + (x - startX) * travel}px`;
+      element.style.top = `${startY + (y - startY) * travel - arc}px`;
+      element.style.transform = `translate(-50%, -50%) rotate(${angle}rad) scale(${1.35 - u * 0.45})`;
+      if (u < 1) {
+        shot.frame = requestAnimationFrame(advance);
+      } else {
+        element.remove();
+        cannonShots.delete(shot);
+        onImpact();
+      }
+    }
+    shot.frame = requestAnimationFrame(advance);
   }
   function fireCannon(x = cannonMode.aimX, y = cannonMode.aimY) {
     if (!cannonMode.active) return;
@@ -13456,40 +13513,50 @@
     const targets = [...guardianNPCsGroup.children, ...islandsGroup.children, ...npcIsletGroup.children, mysteryReefGroup, aetherCitadelGroup, cannonIslet, studentChar.root];
     if (oceanEnv?.root) targets.push(oceanEnv.root);
     const hit = raycaster.intersectObjects(targets, true).find(({ object }) => object.visible && object.type !== "Sprite" && (!object.material || object.material.opacity === undefined || object.material.opacity > 0.15));
-    if (hit) {
-      const characterRoot = findCannonCharacter(hit.object);
-      markCannonDamage(hit.object, characterRoot);
-    }
-    const impact = cannonOverlay.querySelector("#cannonImpact");
-    impact.textContent = hit ? "💥" : "💦";
-    impact.style.left = `${x}px`;
-    impact.style.top = `${y}px`;
-    impact.classList.remove("show");
-    void impact.offsetWidth;
-    impact.classList.add("show");
+    launchCannonProjectile(x, y, () => {
+      if (hit) markCannonDamage(hit.object, findCannonCharacter(hit.object));
+      const impact = cannonOverlay.querySelector("#cannonImpact");
+      impact.textContent = hit ? "💥" : "💦";
+      impact.style.left = `${x}px`;
+      impact.style.top = `${y}px`;
+      impact.classList.remove("show");
+      void impact.offsetWidth;
+      impact.classList.add("show");
+    });
   }
   function updateCannonEffects(t) {
     for (let i = cannonEffects.length - 1; i >= 0; i--) {
       const effect = cannonEffects[i];
       const u = Math.min(1, (t - effect.start) / 3);
       if (u >= 1) {
+        effect.target.rotation.x = effect.baseRotX;
         effect.target.rotation.z = effect.baseRotZ;
         if (!effect.isCharacter) {
+          effect.target.position.x = effect.baseX;
           effect.target.position.y = effect.baseY;
+          effect.target.scale.x = effect.baseScaleX;
           effect.target.scale.y = effect.baseScaleY;
+          effect.target.scale.z = effect.baseScaleZ;
         }
         if (effect.material) {
-          effect.target.material.dispose();
-          effect.target.material = effect.material;
+          effect.visualMesh.material.dispose();
+          effect.visualMesh.material = effect.material;
         }
         cannonEffects.splice(i, 1);
         continue;
       }
-      effect.target.rotation.z = effect.baseRotZ + Math.sin(u * Math.PI * 11) * 0.23 * (1 - u);
-      if (effect.isCharacter) effect.target.position.y += Math.sin(Math.PI * u) * 2.7;
-      else {
-        effect.target.position.y = effect.baseY - Math.sin(Math.PI * u) * 0.45;
-        effect.target.scale.y = effect.baseScaleY * (0.72 + 0.28 * u);
+      const damage = Math.pow(1 - u, 1.3);
+      if (effect.isCharacter) {
+        effect.target.rotation.z = effect.baseRotZ + Math.sin(Math.PI * u) * 0.7;
+        effect.target.position.y += Math.sin(Math.PI * u) * 6;
+      } else {
+        effect.target.position.x = effect.baseX + 0.35 * damage;
+        effect.target.position.y = effect.baseY - 0.8 * damage;
+        effect.target.rotation.x = effect.baseRotX + 0.15 * damage;
+        effect.target.rotation.z = effect.baseRotZ + (0.3 + Math.sin(u * 18) * 0.16) * damage;
+        effect.target.scale.x = effect.baseScaleX * (1 + 0.22 * damage);
+        effect.target.scale.y = effect.baseScaleY * (1 - 0.55 * damage);
+        effect.target.scale.z = effect.baseScaleZ * (1 + 0.22 * damage);
       }
     }
   }

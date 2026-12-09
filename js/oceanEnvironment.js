@@ -818,6 +818,7 @@
     });
     const duckCruiser = cruisers.find((b) => b.isDuck);
     duckCruiser.holder.name = "playfulDuck";
+    const DUCK_LAP_SECONDS = 2.8;
     let lastT = null;
     const duckSprayMaterial = new THREE.MeshBasicMaterial({ color: 0xbdefff, transparent: true, opacity: 0.9 });
     const duckSprayGeometry = new THREE.SphereGeometry(0.24, 6, 4);
@@ -835,7 +836,7 @@
       if (quickLap) {
         duckCruiser.lapStart = t;
         duckCruiser.lapFrom = duckCruiser.travelU ?? duckCruiser.u0;
-        duckCruiser.sprayUntil = t + 1.5;
+        duckCruiser.sprayUntil = t + DUCK_LAP_SECONDS;
       }
       return quickLap ? "lap" : "boost";
     }
@@ -847,7 +848,7 @@
         b.lastTravelT = t;
         if (b.travelU === undefined) b.travelU = b.u0;
         if (b.isDuck && b.lapStart !== undefined) {
-          const lapProgress = Math.min(1, (t - b.lapStart) / 1.4);
+          const lapProgress = Math.min(1, (t - b.lapStart) / DUCK_LAP_SECONDS);
           b.travelU = b.lapFrom + lapProgress;
           if (lapProgress >= 1) b.lapStart = undefined;
         } else {
@@ -865,7 +866,7 @@
           duckSpray.forEach(({ drop, angle }, i) => {
             drop.visible = spraying;
             if (spraying) {
-              const age = (t - (b.sprayUntil - 1.5)) * 3 + i * 0.24;
+              const age = (t - (b.sprayUntil - DUCK_LAP_SECONDS)) * 1.5 + i * 0.24;
               drop.position.set(Math.cos(angle) * (3.2 + age * 0.65), 3.1 + Math.sin(age * 2.5) * 1.4, Math.sin(angle) * (3.2 + age * 0.65));
             }
           });
