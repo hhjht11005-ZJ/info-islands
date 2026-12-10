@@ -19,7 +19,6 @@
   let bgmTimer = null;
   let bgmPlaying = false;
   let stepIndex = 0;
-  let cannonNoiseBuffer = null;
 
   // 動森風溫暖五聲音階與七和弦進行 (C Major9 -> F Major7 -> A Minor7 -> G13)
   const CHORD_PROGRESSION = [
@@ -208,65 +207,6 @@
     });
   }
 
-  function playCannonNoise(time, duration, type, frequency, volume, attack = 0.008) {
-    if (!cannonNoiseBuffer) {
-      cannonNoiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-      const samples = cannonNoiseBuffer.getChannelData(0);
-      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-    }
-    const noise = ctx.createBufferSource();
-    noise.buffer = cannonNoiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = type;
-    filter.frequency.value = frequency;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(volume, time + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(masterGain);
-    noise.start(time, Math.random() * (1 - duration));
-    noise.stop(time + duration);
-  }
-
-  function playCannonThump(time, duration, frequency, volume) {
-    const tone = ctx.createOscillator();
-    tone.frequency.setValueAtTime(frequency, time);
-    tone.frequency.exponentialRampToValueAtTime(40, time + duration);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(volume, time + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
-    tone.connect(gain);
-    gain.connect(masterGain);
-    tone.start(time);
-    tone.stop(time + duration);
-  }
-
-  function playCannonSound(kind) {
-    if (isMuted || !ensureContext()) return;
-    const now = ctx.currentTime + 0.012;
-    if (kind === "fire") {
-      playCannonThump(now, 0.36, 123, 0.38);
-      playCannonNoise(now, 0.28, "lowpass", 1350, 0.56);
-      playCannonNoise(now, 0.08, "bandpass", 2200, 0.32);
-    } else if (kind === "hit") {
-      playCannonThump(now, 0.57, 83, 0.42);
-      playCannonNoise(now, 0.61, "lowpass", 2000, 0.62);
-      for (let i = 0; i < 8; i++) {
-        const time = now + 0.19 + i * 0.096 + Math.random() * 0.05;
-        playCannonNoise(time, 0.09, "bandpass", 690 + Math.random() * 2400, 0.29 - i * 0.022);
-      }
-    } else if (kind === "splash") {
-      playCannonNoise(now, 0.42, "bandpass", 850, 0.45, 0.035);
-      playCannonNoise(now + 0.025, 0.63, "highpass", 1700, 0.33, 0.045);
-      for (let i = 0; i < 4; i++) {
-        playCannonNoise(now + 0.19 + i * 0.09, 0.13, "bandpass", 1250 + i * 390, 0.16 - i * 0.023);
-      }
-    }
-  }
-
   function setMuted(mute) {
     isMuted = Boolean(mute);
     try {
@@ -346,7 +286,6 @@
     stopBGM,
     playLevelUp,
     playSanctuaryFanfare,
-    playCannonSound,
     toggleMute,
     setMuted,
     isMuted: () => isMuted

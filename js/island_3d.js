@@ -8865,30 +8865,6 @@
   npcIsletGroup.name = "npcIslets";
   scene.add(npcIsletGroup);
   const npcIslandRecords = [];
-  const cannonNpcRoots = [];
-
-  // 外圍砲台小島：獨立於課程島，不參與完成度、建築升級或成績。
-  const cannonIslet = new THREE.Group();
-  cannonIslet.name = "cannonIslet";
-  cannonIslet.position.set(96, 0, -38);
-  scene.add(cannonIslet);
-  const cannonSand = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 6.5, 1.2, 14), new THREE.MeshStandardMaterial({ color: 0xf4d99a, roughness: 0.9 }));
-  cannonSand.position.y = 0.55;
-  cannonIslet.add(cannonSand);
-  const cannonGrass = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.1, 0.5, 14), new THREE.MeshStandardMaterial({ color: 0x54ae80, roughness: 0.9 }));
-  cannonGrass.position.y = 1.3;
-  cannonIslet.add(cannonGrass);
-  const cannonBase = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.5, 0.7, 10), new THREE.MeshStandardMaterial({ color: 0x785840, metalness: 0.1 }));
-  cannonBase.position.y = 1.9;
-  cannonIslet.add(cannonBase);
-  const cannonBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 3.4, 10), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.4 }));
-  cannonBarrel.rotation.x = Math.PI / 2 - 0.25;
-  cannonBarrel.position.set(0, 2.6, 1.15);
-  cannonIslet.add(cannonBarrel);
-  const cannonLabel = createLabelSprite("🎯", "砲台小島", "點擊進入瞄準", "#f59e0b", false);
-  cannonLabel.scale.set(8.5, 2.6, 1);
-  cannonLabel.position.set(0, 7.2, 0);
-  cannonIslet.add(cannonLabel);
 
   const isletSandGeo = createRoundedCylinderGeometry(3.6, 4.2, 1.3, 0.35, 12);
   const isletTurfGeo = createRoundedCylinderGeometry(3.1, 3.45, 0.8, 0.35, 12);
@@ -9030,7 +9006,6 @@
   }
 
   function addNpcIdle(npc, phase, opts = {}) {
-    cannonNpcRoots.push(npc.root);
     expansionAnims.push((t) => {
       const baseY = npc.baseY || 0;
       if (opts.seated) {
@@ -13379,549 +13354,6 @@
 
   const raycaster = new THREE.Raycaster();
   const pointerNDC = new THREE.Vector2();
-  const cannonMode = { active: false, savedZoom: 1, aimX: window.innerWidth / 2, aimY: window.innerHeight / 2, drag: null, suppressClick: false };
-  const cannonEffects = [];
-  const cannonShots = new Set();
-  const cannonBursts = new Set();
-  const cannonDebrisGeometry = new THREE.DodecahedronGeometry(1, 0);
-  const cannonDebrisMatrix = new THREE.Object3D();
-  let cannonSmokeTexture;
-  let cannonCrackTexture;
-  const cannonCrackGeometry = new THREE.PlaneGeometry(1, 1);
-  const cannonBallGeometry = new THREE.SphereGeometry(1, 14, 10);
-  const cannonTrailGeometry = new THREE.SphereGeometry(1, 10, 6);
-  const cannonAimNdc = new THREE.Vector2();
-  const cannonAimRay = new THREE.Raycaster();
-  const cannonSeaLevel = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  const cannonUp = new THREE.Vector3(0, 1, 0);
-  const cannonProjection = new THREE.Vector3();
-  let cannonImpactPoint = null;
-  let cannonRecoilAt = -Infinity;
-  const cannonView = new THREE.Group();
-  cannonView.name = "cannonAimModel";
-  cannonView.visible = false;
-  scene.add(cannonView);
-  const cannonViewBarrel = new THREE.Group();
-  cannonView.add(cannonViewBarrel);
-  const barrelMetal = new THREE.MeshStandardMaterial({ color: 0x365970, roughness: 0.4, metalness: 0.35, fog: false });
-  const barrelTrim = new THREE.MeshStandardMaterial({ color: 0xe4aa50, roughness: 0.45, metalness: 0.25, fog: false });
-  const barrelWood = new THREE.MeshStandardMaterial({ color: 0x96582f, roughness: 0.72, fog: false });
-  const barrelBore = new THREE.MeshBasicMaterial({ color: 0x101b28 });
-  const cannonViewMuzzle = new THREE.Object3D();
-  cannonViewMuzzle.position.z = 2.27;
-  cannonViewBarrel.add(cannonViewMuzzle);
-  function addCannonViewCylinder(parent, material, frontRadius, backRadius, length, z) {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(frontRadius, backRadius, length, 16), material);
-    mesh.rotation.x = Math.PI / 2;
-    mesh.position.z = z;
-    parent.add(mesh);
-  }
-  addCannonViewCylinder(cannonViewBarrel, barrelMetal, 0.33, 0.53, 2.35, 0.88);
-  addCannonViewCylinder(cannonViewBarrel, barrelTrim, 0.49, 0.49, 0.18, 0.34);
-  addCannonViewCylinder(cannonViewBarrel, barrelTrim, 0.44, 0.42, 0.26, 2.04);
-  addCannonViewCylinder(cannonViewBarrel, barrelBore, 0.3, 0.3, 0.02, 2.18);
-  const cannonStock = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.49, 1.55), barrelWood);
-  cannonStock.position.set(0, -0.4, -0.08);
-  cannonView.add(cannonStock);
-  for (const side of [-1, 1]) {
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.51, 0.51, 0.21, 14), barrelTrim);
-    wheel.rotation.z = Math.PI / 2;
-    wheel.position.set(side * 0.85, -0.43, 0);
-    cannonView.add(wheel);
-  }
-  const cannonEntryBtn = document.createElement("button");
-  cannonEntryBtn.type = "button";
-  cannonEntryBtn.id = "cannonEntryBtn";
-  cannonEntryBtn.className = "cannon-entry-btn";
-  cannonEntryBtn.textContent = "🎯 砲台小島";
-  document.body.appendChild(cannonEntryBtn);
-  const cannonOverlay = document.createElement("div");
-  cannonOverlay.id = "cannonAimOverlay";
-  cannonOverlay.className = "cannon-aim-overlay";
-  cannonOverlay.hidden = true;
-  cannonOverlay.innerHTML = `<div class="cannon-aim-head"><strong>🎯 砲台小島 · 移動瞄準，點擊發射</strong><button type="button" id="cannonExitBtn">✕ 離開</button></div><div class="cannon-reticle" id="cannonReticle" aria-hidden="true">⊕</div><div class="cannon-impact" id="cannonImpact" aria-hidden="true"></div><button type="button" id="cannonFireBtn">💥 發射</button><p class="cannon-aim-note">拖曳可巡視場景 · 命中約 3 秒恢復</p>`;
-  document.body.appendChild(cannonOverlay);
-  const cannonImpactEl = cannonOverlay.querySelector("#cannonImpact");
-  for (let i = 0; i < 8; i++) {
-    const spark = document.createElement("span");
-    spark.className = "cannon-impact-spark";
-    spark.style.setProperty("--angle", `${i * 45}deg`);
-    cannonImpactEl.appendChild(spark);
-  }
-  cannonImpactEl.addEventListener("animationend", (event) => {
-    if (event.animationName !== "cannon-impact-fade") return;
-    cannonImpactPoint = null;
-    cannonImpactEl.classList.remove("show");
-  });
-  function enterCannonMode() {
-    if (cannonMode.active || !document.getElementById("viewMap")?.classList.contains("active") || isLoginModalOpen() || isAnyBlockingModalOpen() || (window.isTeacherCockpitOpen && window.isTeacherCockpitOpen())) return;
-    cannonMode.active = true;
-    cannonView.visible = true;
-    cannonMode.savedZoom = camera.zoom;
-    cameraFocusState.active = false;
-    cameraIntroState.active = false;
-    controls.enabled = false;
-    cannonOverlay.hidden = false;
-    cannonEntryBtn.hidden = true;
-    const { width, height, left, top } = renderer.domElement.getBoundingClientRect();
-    updateCannonAim(left + width / 2, top + height / 2);
-  }
-  function leaveCannonMode() {
-    if (!cannonMode.active) return;
-    cannonMode.active = false;
-    cannonView.visible = false;
-    cannonMode.drag = null;
-    cannonMode.suppressClick = false;
-    cannonImpactPoint = null;
-    cannonImpactEl.classList.remove("show");
-    [...cannonShots].forEach(disposeCannonShot);
-    cannonBursts.forEach(disposeCannonBurst);
-    camera.zoom = cannonMode.savedZoom;
-    camera.updateProjectionMatrix();
-    controls.enabled = true;
-    cannonOverlay.hidden = true;
-    cannonEntryBtn.hidden = false;
-  }
-  function updateCannonAim(x, y) {
-    cannonMode.aimX = x;
-    cannonMode.aimY = y;
-    const rect = renderer.domElement.getBoundingClientRect();
-    cannonAimNdc.set((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2);
-    camera.zoom = cannonMode.savedZoom * (1.4 + (1 - Math.min(1, Math.abs(cannonAimNdc.x))) * 0.35);
-    camera.updateProjectionMatrix();
-    const reticle = cannonOverlay.querySelector("#cannonReticle");
-    reticle.style.left = `${x}px`;
-    reticle.style.top = `${y}px`;
-  }
-  function updateCannonView(t) {
-    const cameraScale = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / camera.zoom;
-    cannonView.position.set(0, -0.88 * cameraScale * 12, -12).applyMatrix4(camera.matrixWorld);
-    cannonView.up.copy(cannonUp).applyQuaternion(camera.quaternion);
-    cannonProjection.set(
-      cannonAimNdc.x * camera.aspect * cameraScale * 7,
-      cannonAimNdc.y * cameraScale * 8,
-      -17
-    ).applyMatrix4(camera.matrixWorld);
-    cannonView.lookAt(cannonProjection);
-    const recoilProgress = Math.min(1, Math.max(0, (t - cannonRecoilAt) / 0.34));
-    cannonViewBarrel.position.z = -Math.sin(Math.PI * Math.pow(recoilProgress, 0.42)) * 0.62;
-    cannonView.updateMatrixWorld(true);
-  }
-  function placeCannonEffect(element, worldPoint) {
-    const rect = renderer.domElement.getBoundingClientRect();
-    cannonProjection.copy(worldPoint).project(camera);
-    const visible = cannonProjection.z >= -1 && cannonProjection.z <= 1;
-    element.style.visibility = visible ? "" : "hidden";
-    element.style.left = `${rect.left + (cannonProjection.x + 1) * rect.width / 2}px`;
-    element.style.top = `${rect.top + (1 - cannonProjection.y) * rect.height / 2}px`;
-  }
-  function isCannonDescendant(object, root) {
-    for (let current = object; current; current = current.parent) if (current === root) return true;
-    return false;
-  }
-  function findCannonCharacter(object) {
-    const guardian = findGuardianNPCFromHit(object);
-    if (guardian) return guardian.root;
-    if (isCannonDescendant(object, studentChar.root)) return studentChar.root;
-    const critter = islandCritters.find((candidate) => isCannonDescendant(object, candidate.root));
-    if (critter) return critter.root;
-    return cannonNpcRoots.find((root) => isCannonDescendant(object, root)) || null;
-  }
-  function findCannonDamageTarget(object) {
-    const island = findIslandRecordFromHit(object);
-    const stage = island?.stageSys;
-    if (stage) {
-      const tier = [stage.tier1Group, stage.tier2Group, stage.tier3Group]
-        .find((group) => group && isCannonDescendant(object, group));
-      if (tier) return tier;
-    }
-    return object;
-  }
-  function createCannonCrack(hit, target) {
-    if (!hit.face) return null;
-    if (!cannonCrackTexture) {
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = 256;
-      const ctx = canvas.getContext("2d");
-      const radius = [43, 31, 52, 29, 39, 34, 47, 25, 48, 36, 43, 29];
-      ctx.beginPath();
-      radius.forEach((r, index) => {
-        const angle = index * Math.PI / 6;
-        ctx.lineTo(128 + Math.cos(angle) * r, 128 + Math.sin(angle) * r);
-      });
-      ctx.closePath();
-      ctx.fillStyle = "#211c25";
-      ctx.strokeStyle = "#c09a76";
-      ctx.lineWidth = 7;
-      ctx.stroke();
-      ctx.fill();
-      for (let i = 0; i < 8; i++) {
-        const angle = i * Math.PI / 4 + 0.13;
-        ctx.save();
-        ctx.translate(128, 128);
-        ctx.rotate(angle);
-        ctx.beginPath();
-        ctx.moveTo(28, 0);
-        ctx.lineTo(55, -10);
-        ctx.lineTo(73, 3);
-        ctx.lineTo(108 - (i % 3) * 9, -7);
-        ctx.moveTo(55, -10);
-        ctx.lineTo(81, -28);
-        ctx.strokeStyle = "#d5b193";
-        ctx.lineWidth = 7;
-        ctx.stroke();
-        ctx.strokeStyle = "#28202a";
-        ctx.lineWidth = 4;
-        ctx.stroke();
-        ctx.restore();
-      }
-      cannonCrackTexture = new THREE.CanvasTexture(canvas);
-      cannonCrackTexture.encoding = THREE.sRGBEncoding;
-    }
-    const crack = new THREE.Mesh(cannonCrackGeometry, new THREE.MeshBasicMaterial({
-      map: cannonCrackTexture, transparent: true, depthWrite: false,
-      polygonOffset: true, polygonOffsetFactor: -2
-    }));
-    crack.name = "cannonImpactCracks";
-    crack.raycast = () => {};
-    const worldMatrix = hit.object.matrixWorld.clone();
-    if (hit.instanceId !== undefined) {
-      const instance = new THREE.Matrix4();
-      hit.object.getMatrixAt(hit.instanceId, instance);
-      worldMatrix.multiply(instance);
-    }
-    const normal = hit.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(worldMatrix));
-    crack.position.copy(hit.point).addScaledVector(normal, 0.09);
-    crack.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
-    crack.scale.setScalar(THREE.MathUtils.clamp(camera.position.distanceTo(hit.point) / camera.zoom * 0.13, 3, 12));
-    crack.updateMatrixWorld();
-    target.attach(crack);
-    return crack;
-  }
-  function markCannonDamage(hit, characterRoot) {
-    const { object } = hit;
-    const target = characterRoot || findCannonDamageTarget(object);
-    if (!target) return;
-    const existing = cannonEffects.find((effect) => effect.target === target);
-    if (existing) { existing.start = clock.getElapsedTime(); return; }
-    const surfaceOnly = object.isInstancedMesh;
-    const material = !characterRoot && !surfaceOnly && object.isMesh && !Array.isArray(object.material) && object.material?.color ? object.material : null;
-    if (material) {
-      object.material = material.clone();
-      object.material.color.multiplyScalar(0.32);
-    }
-    cannonEffects.push({
-      target, visualMesh: object, material, isCharacter: !!characterRoot,
-      surfaceOnly, crack: characterRoot ? null : createCannonCrack(hit, target),
-      start: clock.getElapsedTime(),
-      position: new THREE.Vector3(),
-      rotation: new THREE.Euler(),
-      scale: new THREE.Vector3(),
-      applied: false
-    });
-  }
-  function disposeCannonShot(shot) {
-    [shot.ball, ...shot.trail].forEach((mesh) => {
-      scene.remove(mesh);
-      mesh.material.dispose();
-    });
-    shot.flash.remove();
-    cannonShots.delete(shot);
-  }
-  function launchCannonProjectile(targetPoint, onImpact) {
-    if (cannonShots.size >= 4) return;
-    window.AudioManager?.playCannonSound("fire");
-    const startedAt = clock.getElapsedTime();
-    updateCannonView(startedAt);
-    const from = cannonViewMuzzle.getWorldPosition(new THREE.Vector3());
-    cannonRecoilAt = startedAt;
-    const ball = new THREE.Mesh(cannonBallGeometry, new THREE.MeshStandardMaterial({
-      color: 0x403243, metalness: 0.26, roughness: 0.36,
-      emissive: 0xc95220, emissiveIntensity: 0.42, fog: false
-    }));
-    ball.name = "cannonBall";
-    const trail = Array.from({ length: 9 }, (_, index) => new THREE.Mesh(cannonTrailGeometry, new THREE.MeshBasicMaterial({
-      color: index < 4 ? [0xffebaf, 0xffc262, 0xff913f, 0xef7947][index] : 0xacbac3,
-      transparent: true, opacity: 0.5, depthWrite: false, fog: false
-    })));
-    scene.add(ball, ...trail);
-    const flash = document.createElement("span");
-    flash.className = "cannon-muzzle-flash";
-    flash.setAttribute("aria-hidden", "true");
-    placeCannonEffect(flash, from);
-    cannonOverlay.appendChild(flash);
-    flash.addEventListener("animationend", () => flash.remove(), { once: true });
-    const shot = {
-      ball, trail, flash, from, to: targetPoint,
-      startedAt, duration: 1.05,
-      arcHeight: Math.min(8, Math.max(2, from.distanceTo(targetPoint) * 0.065)),
-      trailEnd: new THREE.Vector3(),
-      trailDirection: new THREE.Vector3(),
-      onImpact
-    };
-    cannonShots.add(shot);
-    updateCannonShot(shot, shot.startedAt);
-  }
-  function updateCannonShot(shot, t) {
-    const u = Math.min(1, Math.max(0, (t - shot.startedAt) / shot.duration));
-    const pointAt = (progress, out) => {
-      out.copy(shot.from).lerp(shot.to, progress);
-      out.y += Math.sin(Math.PI * progress) * shot.arcHeight;
-      return out;
-    };
-    pointAt(u, shot.ball.position);
-    const distance = camera.position.distanceTo(shot.ball.position);
-    const desiredPixels = 36 - 9 * u;
-    const radius = desiredPixels * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / renderer.domElement.clientHeight / camera.zoom;
-    shot.ball.scale.setScalar(radius);
-    shot.trail.forEach((particle, index) => {
-      const end = u - index * 0.034;
-      particle.visible = end > 0;
-      if (!particle.visible) return;
-      pointAt(Math.max(0, end - 0.036), particle.position);
-      pointAt(end, shot.trailEnd);
-      shot.trailDirection.subVectors(shot.trailEnd, particle.position);
-      const length = shot.trailDirection.length();
-      particle.position.lerp(shot.trailEnd, 0.5);
-      if (length > 0) particle.quaternion.setFromUnitVectors(cannonUp, shot.trailDirection.normalize());
-      const thickness = radius * (0.65 - index * 0.045);
-      particle.scale.set(thickness, Math.max(length * 0.63, thickness), thickness);
-      particle.material.opacity = 0.88 - index * 0.09;
-    });
-    if (u >= 1) {
-      disposeCannonShot(shot);
-      shot.onImpact();
-    }
-  }
-  function updateCannonShots(t) {
-    if (!cannonMode.active) return;
-    camera.updateMatrixWorld();
-    updateCannonView(t);
-    cannonShots.forEach((shot) => updateCannonShot(shot, t));
-    cannonBursts.forEach((burst) => updateCannonBurst(burst, t));
-    if (cannonImpactPoint) placeCannonEffect(cannonImpactEl, cannonImpactPoint);
-  }
-  function getCannonSmokeTexture() {
-    if (cannonSmokeTexture) return cannonSmokeTexture;
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 128;
-    const ctx = canvas.getContext("2d");
-    const puffs = [[64, 64, 48], [37, 46, 28], [86, 45, 35], [48, 86, 34], [85, 78, 36]];
-    for (const [x, y, radius] of puffs) {
-      const gradient = ctx.createRadialGradient(x - radius * 0.12, y - radius * 0.18, 0, x, y, radius);
-      gradient.addColorStop(0, "rgba(255, 249, 232, .86)");
-      gradient.addColorStop(0.48, "rgba(209, 192, 168, .49)");
-      gradient.addColorStop(1, "rgba(157, 139, 120, 0)");
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, 128, 128);
-    }
-    cannonSmokeTexture = new THREE.CanvasTexture(canvas);
-    cannonSmokeTexture.encoding = THREE.sRGBEncoding;
-    return cannonSmokeTexture;
-  }
-  function spawnCannonBurst(point, sourceColor, startedAt) {
-    if (cannonBursts.size >= 3) disposeCannonBurst(cannonBursts.values().next().value);
-    const mobile = renderer.domElement.clientWidth <= 767;
-    const chunks = new THREE.InstancedMesh(cannonDebrisGeometry, new THREE.MeshStandardMaterial({
-      flatShading: true, roughness: 0.9, emissive: 0x352014, emissiveIntensity: 0.6
-    }), mobile ? 38 : 56);
-    chunks.name = "cannonImpactDebris";
-    chunks.frustumCulled = false;
-    chunks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    const fromCamera = camera.position.clone().sub(point);
-    const size = THREE.MathUtils.clamp(fromCamera.length() / camera.zoom / 74, 0.6, 1.8);
-    const surfaceOffset = fromCamera.normalize();
-    const origin = point.clone().addScaledVector(surfaceOffset, 0.7 * size);
-    const baseColor = sourceColor?.isColor ? sourceColor.clone().lerp(new THREE.Color(0xb49471), 0.4) : new THREE.Color(0x9b8066);
-    const lightChunk = new THREE.Color(0xffd49a);
-    const fragments = Array.from({ length: chunks.count }, (_, index) => {
-      const angle = index * 2.39996;
-      const speed = (4 + Math.random() * 11) * size;
-      const velocity = new THREE.Vector3(Math.cos(angle) * speed, (5 + Math.random() * 12) * size, Math.sin(angle) * speed);
-      velocity.addScaledVector(surfaceOffset, 6 * size);
-      chunks.setColorAt(index, baseColor.clone().lerp(lightChunk, index % 6 === 0 ? 0.65 : Math.random() * 0.38));
-      return {
-        velocity, size: (0.13 + Math.random() * 0.5) * size,
-        spin: (Math.random() - 0.5) * 17,
-        lifetime: 0.9 + Math.random() * 1.4
-      };
-    });
-    const smoke = Array.from({ length: mobile ? 12 : 18 }, (_, index) => {
-      const angle = index * 2.39996;
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: getCannonSmokeTexture(), transparent: true, opacity: 0, depthWrite: false,
-        color: index % 3 === 0 ? 0xa49382 : 0xd4bba1,
-        rotation: angle
-      }));
-      sprite.name = "cannonImpactSmoke";
-      return {
-        sprite, delay: (index % 5) * 0.055,
-        velocity: new THREE.Vector3(Math.cos(angle) * 3.3, 1.9 + Math.random() * 3.5, Math.sin(angle) * 3.3).multiplyScalar(size),
-        size: (4 + Math.random() * 3) * size
-      };
-    });
-    const burst = { chunks, smoke, fragments, origin, size, startedAt };
-    updateCannonBurst(burst, startedAt);
-    scene.add(chunks, ...smoke.map(({ sprite }) => sprite));
-    cannonBursts.add(burst);
-  }
-  function updateCannonBurst(burst, t) {
-    const age = Math.max(0, t - burst.startedAt);
-    if (age >= 2.8) {
-      disposeCannonBurst(burst);
-      return;
-    }
-    burst.fragments.forEach(({ velocity, size, spin, lifetime }, index) => {
-      const fade = THREE.MathUtils.clamp((lifetime - age) / 0.55, 0, 1);
-      cannonDebrisMatrix.position.copy(burst.origin).addScaledVector(velocity, age);
-      cannonDebrisMatrix.position.y -= 6.5 * burst.size * age * age;
-      cannonDebrisMatrix.rotation.set(index + spin * age, spin * age * 0.67, index - spin * age);
-      cannonDebrisMatrix.scale.set(size * fade, size * fade * 0.67, size * fade * 0.86);
-      cannonDebrisMatrix.updateMatrix();
-      burst.chunks.setMatrixAt(index, cannonDebrisMatrix.matrix);
-    });
-    burst.chunks.instanceMatrix.needsUpdate = true;
-    burst.smoke.forEach(({ sprite, velocity, size, delay }) => {
-      const elapsed = Math.max(0, age - delay);
-      const progress = elapsed / (2.8 - delay);
-      sprite.position.copy(burst.origin).addScaledVector(velocity, elapsed * (1 - 0.22 * progress));
-      sprite.scale.setScalar(size * (0.4 + Math.sqrt(progress) * 1.65));
-      sprite.material.opacity = Math.min(1, elapsed * 8) * Math.pow(1 - progress, 1.2) * 0.66;
-    });
-  }
-  function disposeCannonBurst(burst) {
-    scene.remove(burst.chunks, ...burst.smoke.map(({ sprite }) => sprite));
-    burst.chunks.dispose();
-    burst.chunks.material.dispose();
-    burst.smoke.forEach(({ sprite }) => sprite.material.dispose());
-    cannonBursts.delete(burst);
-  }
-  function fireCannon(x = cannonMode.aimX, y = cannonMode.aimY) {
-    if (!cannonMode.active) return;
-    updateCannonAim(x, y);
-    camera.updateMatrixWorld();
-    cannonAimRay.setFromCamera(cannonAimNdc, camera);
-    const targets = [...guardianNPCsGroup.children, ...islandsGroup.children, ...npcIsletGroup.children, mysteryReefGroup, aetherCitadelGroup, cannonIslet, studentChar.root];
-    if (oceanEnv?.root) targets.push(oceanEnv.root);
-    const hit = cannonAimRay.intersectObjects(targets, true).find(({ object }) => {
-      if (object.type === "Sprite" || object.material?.opacity <= 0.15) return false;
-      for (let node = object; node; node = node.parent) {
-        if (!node.visible) return false;
-      }
-      return true;
-    });
-    const seaPoint = cannonAimRay.ray.intersectPlane(cannonSeaLevel, new THREE.Vector3());
-    const targetPoint = hit ? hit.point : seaPoint || cannonAimRay.ray.at(145, new THREE.Vector3());
-    launchCannonProjectile(targetPoint, () => {
-      if (hit) {
-        spawnCannonBurst(targetPoint, hit.object.material?.color, clock.getElapsedTime());
-        markCannonDamage(hit, findCannonCharacter(hit.object));
-      }
-      if (hit || seaPoint) window.AudioManager?.playCannonSound(hit ? "hit" : "splash");
-      const impact = cannonImpactEl;
-      cannonImpactPoint = targetPoint;
-      impact.dataset.kind = hit ? "hit" : seaPoint ? "splash" : "air";
-      placeCannonEffect(impact, cannonImpactPoint);
-      impact.classList.remove("show");
-      void impact.offsetWidth;
-      impact.classList.add("show");
-    });
-  }
-  function restoreCannonTransforms() {
-    cannonEffects.forEach((effect) => {
-      if (!effect.applied) return;
-      effect.target.position.copy(effect.position);
-      effect.target.rotation.copy(effect.rotation);
-      effect.target.scale.copy(effect.scale);
-      effect.applied = false;
-    });
-  }
-  function updateCannonEffects(t) {
-    for (let i = cannonEffects.length - 1; i >= 0; i--) {
-      const effect = cannonEffects[i];
-      const u = THREE.MathUtils.clamp((t - effect.start) / 3, 0, 1);
-      if (u >= 1) {
-        if (effect.crack) {
-          effect.crack.parent?.remove(effect.crack);
-          effect.crack.material.dispose();
-        }
-        if (effect.material) {
-          effect.visualMesh.material.dispose();
-          effect.visualMesh.material = effect.material;
-        }
-        cannonEffects.splice(i, 1);
-        continue;
-      }
-      if (effect.crack) effect.crack.material.opacity = 1 - THREE.MathUtils.smoothstep(u, 0.64, 1);
-      if (effect.surfaceOnly) continue;
-      const { target } = effect;
-      effect.position.copy(target.position);
-      effect.rotation.copy(target.rotation);
-      effect.scale.copy(target.scale);
-      effect.applied = true;
-      const damage = 1 - THREE.MathUtils.smoothstep(u, 0.22, 1);
-      if (effect.isCharacter) {
-        const flight = Math.sin(Math.PI * Math.pow(u, 0.45));
-        target.rotation.z += flight * 0.7;
-        target.position.y += flight * 6;
-      } else {
-        target.position.x += 0.35 * damage;
-        target.position.y -= 1.05 * damage;
-        target.rotation.x += 0.24 * damage;
-        target.rotation.z += (0.43 + Math.sin(u * 18) * 0.14) * damage;
-        target.scale.x *= 1 + 0.22 * damage;
-        target.scale.y *= 1 - 0.67 * damage;
-        target.scale.z *= 1 + 0.22 * damage;
-      }
-    }
-  }
-  cannonEntryBtn.addEventListener("click", enterCannonMode);
-  cannonOverlay.querySelector("#cannonExitBtn").addEventListener("click", leaveCannonMode);
-  cannonOverlay.querySelector("#cannonFireBtn").addEventListener("click", () => fireCannon());
-  cannonOverlay.addEventListener("pointermove", (event) => {
-    if (!cannonMode.active || event.target !== cannonOverlay) return;
-    const drag = cannonMode.drag;
-    if (drag && drag.pointerId === event.pointerId) {
-      const dx = event.clientX - drag.lastX;
-      const dy = event.clientY - drag.lastY;
-      drag.lastX = event.clientX;
-      drag.lastY = event.clientY;
-      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 7) drag.moved = true;
-      if (drag.moved) {
-        const distance = camera.position.distanceTo(controls.target);
-        const factor = (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / renderer.domElement.clientHeight / camera.zoom * 2.2;
-        const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0).setY(0).normalize();
-        const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1).setY(0).normalize();
-        const pan = right.multiplyScalar(-dx * factor).add(up.multiplyScalar(dy * factor));
-        camera.position.add(pan);
-        controls.target.add(pan);
-      }
-    }
-    updateCannonAim(event.clientX, event.clientY);
-  });
-  cannonOverlay.addEventListener("pointerdown", (event) => {
-    if (cannonMode.active && event.target === cannonOverlay) {
-      cannonMode.drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, moved: false };
-      cannonOverlay.setPointerCapture(event.pointerId);
-      updateCannonAim(event.clientX, event.clientY);
-    }
-  });
-  cannonOverlay.addEventListener("pointerup", (event) => {
-    if (cannonMode.drag?.pointerId === event.pointerId) {
-      cannonMode.suppressClick = cannonMode.drag.moved;
-      cannonMode.drag = null;
-      cannonOverlay.releasePointerCapture(event.pointerId);
-    }
-  });
-  cannonOverlay.addEventListener("click", (event) => {
-    if (event.target === cannonOverlay && !cannonMode.suppressClick) fireCannon(event.clientX, event.clientY);
-    cannonMode.suppressClick = false;
-  });
-  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && cannonMode.active) leaveCannonMode(); });
-  document.addEventListener("ii:logout", leaveCannonMode);
-  document.addEventListener("click", (event) => {
-    if (cannonMode.active && event.target.closest("#viewChips [data-view]") && !document.getElementById("viewMap")?.classList.contains("active")) leaveCannonMode();
-  });
   const MOVE_DURATION = 1.2; // 1.2 秒內沿曲線平滑跑向目標碼頭
 
   const moveState = {
@@ -14443,15 +13875,13 @@
     updatePointerNDC(event);
     raycaster.setFromCamera(pointerNDC, camera);
 
-    const cannonHit = raycaster.intersectObjects(cannonIslet.children, true)[0];
-
     // 1. 優先偵測是否點擊或懸停於任意【島嶼守護 NPC】（避免被上方懸浮島名牌 Sprite 遮擋）
     const npcHits = raycaster.intersectObjects(guardianNPCsGroup.children, true);
     for (let i = 0; i < npcHits.length; i++) {
       const obj = npcHits[i].object;
       if (obj.type === "Sprite") continue;
       const npc = findGuardianNPCFromHit(obj);
-      if (npc && (!cannonHit || npcHits[i].distance < cannonHit.distance)) {
+      if (npc) {
         return { type: "npc", npc };
       }
     }
@@ -14464,8 +13894,6 @@
       ? [aetherCitadelGroup, citadelAscensionGroup, ...islandsGroup.children, mysteryReefGroup, ...npcIsletGroup.children]
       : [aetherCitadelGroup, ...islandsGroup.children, mysteryReefGroup, ...npcIsletGroup.children];
     const hits = raycaster.intersectObjects(pickRoots, true);
-    const nearestOther = Math.min(playful?.distance ?? Infinity, hits[0]?.distance ?? Infinity);
-    if (cannonHit && cannonHit.distance < nearestOther) return { type: "cannon" };
     if (playful && (!hits.length || playful.distance < hits[0].distance)) {
       return { type: "playful", target: playful };
     }
@@ -14756,10 +14184,6 @@
   });
 
   renderer.domElement.addEventListener("pointermove", (e) => {
-    if (cannonMode.active) {
-      updateCannonAim(e.clientX, e.clientY);
-      return;
-    }
     if (window.isTeacherCockpitOpen && window.isTeacherCockpitOpen()) return;
     const picked = pickSceneTargetAtEvent(e);
     hoveredGuardianNpc = picked && picked.type === "npc" ? picked.npc : null;
@@ -14785,11 +14209,6 @@
     // 區分視角拖曳與點擊（移動距離小於 7px 視為點擊）
     if (dist > 7 || dt > 750) return;
 
-    if (cannonMode.active) {
-      fireCannon(e.clientX, e.clientY);
-      return;
-    }
-
     const picked = pickSceneTargetAtEvent(e);
     if (!picked) {
       hideNpcSpeechBubble();
@@ -14811,11 +14230,6 @@
     if (picked.type === "playful") {
       if (picked.target.type === "gull") oceanEnv?.triggerGullFall?.(picked.target.index);
       if (picked.target.type === "duck") oceanEnv?.tapDuck?.();
-      return;
-    }
-
-    if (picked.type === "cannon") {
-      enterCannonMode();
       return;
     }
 
@@ -16109,7 +15523,6 @@
   });
 
   function renderSceneFrame(frameOpts = {}) {
-    restoreCannonTransforms();
     const ecoMode = Boolean(frameOpts && frameOpts.ecoMode) && hasRenderedInitialFullFrame;
     const t = clock.getElapsedTime();
     const dt = lastNightUpdateTime === null ? 0.016 : Math.min(0.1, Math.max(0.001, t - lastNightUpdateTime));
@@ -17374,8 +16787,6 @@
       updateNpcBubbleScreenPosition();
     }
 
-    updateCannonShots(t);
-    updateCannonEffects(t);
     renderer.render(scene, camera);
     hasRenderedInitialFullFrame = true;
   }
