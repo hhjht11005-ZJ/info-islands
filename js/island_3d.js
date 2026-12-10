@@ -13386,6 +13386,8 @@
   const cannonDebrisGeometry = new THREE.DodecahedronGeometry(1, 0);
   const cannonDebrisMatrix = new THREE.Object3D();
   let cannonSmokeTexture;
+  let cannonCrackTexture;
+  const cannonCrackGeometry = new THREE.PlaneGeometry(1, 1);
   const cannonBallGeometry = new THREE.SphereGeometry(1, 14, 10);
   const cannonTrailGeometry = new THREE.SphereGeometry(1, 10, 6);
   const cannonAimNdc = new THREE.Vector2();
@@ -13535,18 +13537,82 @@
     }
     return object;
   }
-  function markCannonDamage(object, characterRoot) {
+  function createCannonCrack(hit, target) {
+    if (!hit.face) return null;
+    if (!cannonCrackTexture) {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 256;
+      const ctx = canvas.getContext("2d");
+      const radius = [43, 31, 52, 29, 39, 34, 47, 25, 48, 36, 43, 29];
+      ctx.beginPath();
+      radius.forEach((r, index) => {
+        const angle = index * Math.PI / 6;
+        ctx.lineTo(128 + Math.cos(angle) * r, 128 + Math.sin(angle) * r);
+      });
+      ctx.closePath();
+      ctx.fillStyle = "#211c25";
+      ctx.strokeStyle = "#c09a76";
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      ctx.fill();
+      for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4 + 0.13;
+        ctx.save();
+        ctx.translate(128, 128);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(28, 0);
+        ctx.lineTo(55, -10);
+        ctx.lineTo(73, 3);
+        ctx.lineTo(108 - (i % 3) * 9, -7);
+        ctx.moveTo(55, -10);
+        ctx.lineTo(81, -28);
+        ctx.strokeStyle = "#d5b193";
+        ctx.lineWidth = 7;
+        ctx.stroke();
+        ctx.strokeStyle = "#28202a";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.restore();
+      }
+      cannonCrackTexture = new THREE.CanvasTexture(canvas);
+      cannonCrackTexture.encoding = THREE.sRGBEncoding;
+    }
+    const crack = new THREE.Mesh(cannonCrackGeometry, new THREE.MeshBasicMaterial({
+      map: cannonCrackTexture, transparent: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2
+    }));
+    crack.name = "cannonImpactCracks";
+    crack.raycast = () => {};
+    const worldMatrix = hit.object.matrixWorld.clone();
+    if (hit.instanceId !== undefined) {
+      const instance = new THREE.Matrix4();
+      hit.object.getMatrixAt(hit.instanceId, instance);
+      worldMatrix.multiply(instance);
+    }
+    const normal = hit.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(worldMatrix));
+    crack.position.copy(hit.point).addScaledVector(normal, 0.09);
+    crack.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+    crack.scale.setScalar(THREE.MathUtils.clamp(camera.position.distanceTo(hit.point) / camera.zoom * 0.13, 3, 12));
+    crack.updateMatrixWorld();
+    target.attach(crack);
+    return crack;
+  }
+  function markCannonDamage(hit, characterRoot) {
+    const { object } = hit;
     const target = characterRoot || findCannonDamageTarget(object);
     if (!target) return;
     const existing = cannonEffects.find((effect) => effect.target === target);
     if (existing) { existing.start = clock.getElapsedTime(); return; }
-    const material = !characterRoot && object.isMesh && !Array.isArray(object.material) && object.material?.color ? object.material : null;
+    const surfaceOnly = object.isInstancedMesh;
+    const material = !characterRoot && !surfaceOnly && object.isMesh && !Array.isArray(object.material) && object.material?.color ? object.material : null;
     if (material) {
       object.material = material.clone();
       object.material.color.multiplyScalar(0.32);
     }
     cannonEffects.push({
       target, visualMesh: object, material, isCharacter: !!characterRoot,
+      surfaceOnly, crack: characterRoot ? null : createCannonCrack(hit, target),
       start: clock.getElapsedTime(),
       position: new THREE.Vector3(),
       rotation: new THREE.Euler(),
@@ -13564,6 +13630,7 @@
   }
   function launchCannonProjectile(targetPoint, onImpact) {
     if (cannonShots.size >= 4) return;
+    window.AudioManager?.playCannonSound("fire");
     const startedAt = clock.getElapsedTime();
     updateCannonView(startedAt);
     const from = cannonViewMuzzle.getWorldPosition(new THREE.Vector3());
@@ -13748,8 +13815,9 @@
     launchCannonProjectile(targetPoint, () => {
       if (hit) {
         spawnCannonBurst(targetPoint, hit.object.material?.color, clock.getElapsedTime());
-        markCannonDamage(hit.object, findCannonCharacter(hit.object));
+        markCannonDamage(hit, findCannonCharacter(hit.object));
       }
+      if (hit || seaPoint) window.AudioManager?.playCannonSound(hit ? "hit" : "splash");
       const impact = cannonImpactEl;
       cannonImpactPoint = targetPoint;
       impact.dataset.kind = hit ? "hit" : seaPoint ? "splash" : "air";
@@ -13773,6 +13841,10 @@
       const effect = cannonEffects[i];
       const u = THREE.MathUtils.clamp((t - effect.start) / 3, 0, 1);
       if (u >= 1) {
+        if (effect.crack) {
+          effect.crack.parent?.remove(effect.crack);
+          effect.crack.material.dispose();
+        }
         if (effect.material) {
           effect.visualMesh.material.dispose();
           effect.visualMesh.material = effect.material;
@@ -13780,23 +13852,25 @@
         cannonEffects.splice(i, 1);
         continue;
       }
+      if (effect.crack) effect.crack.material.opacity = 1 - THREE.MathUtils.smoothstep(u, 0.64, 1);
+      if (effect.surfaceOnly) continue;
       const { target } = effect;
       effect.position.copy(target.position);
       effect.rotation.copy(target.rotation);
       effect.scale.copy(target.scale);
       effect.applied = true;
-      const damage = Math.pow(1 - u, 1.3);
+      const damage = 1 - THREE.MathUtils.smoothstep(u, 0.22, 1);
       if (effect.isCharacter) {
         const flight = Math.sin(Math.PI * Math.pow(u, 0.45));
         target.rotation.z += flight * 0.7;
         target.position.y += flight * 6;
       } else {
         target.position.x += 0.35 * damage;
-        target.position.y -= 0.8 * damage;
-        target.rotation.x += 0.15 * damage;
-        target.rotation.z += (0.3 + Math.sin(u * 18) * 0.16) * damage;
+        target.position.y -= 1.05 * damage;
+        target.rotation.x += 0.24 * damage;
+        target.rotation.z += (0.43 + Math.sin(u * 18) * 0.14) * damage;
         target.scale.x *= 1 + 0.22 * damage;
-        target.scale.y *= 1 - 0.55 * damage;
+        target.scale.y *= 1 - 0.67 * damage;
         target.scale.z *= 1 + 0.22 * damage;
       }
     }
