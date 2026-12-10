@@ -7322,6 +7322,14 @@ body:has(#tcAuthModal.show) .cannon-entry-btn { display: none !important; }
   --impact-ring: #d7f6ff;
   --impact-core: #53bff1;
 }
+.cannon-impact[data-kind="air"] {
+  --impact-ring: #f5f0df;
+  --impact-core: #9caeb8;
+}
+.cannon-impact[data-kind="splash"]::before {
+  width: 60px;
+  height: 28px;
+}
 .cannon-impact.show { animation: cannon-impact-fade .72s ease-out forwards; }
 .cannon-impact::before {
   content: "";
@@ -7389,12 +7397,12 @@ body:has(#tcAuthModal.show) .cannon-entry-btn { display: none !important; }
   box-shadow: 0 0 22px 12px rgba(255, 156, 30, .72);
   pointer-events: none;
   transform: translate(-50%, -50%) scale(.4);
-  animation: cannon-muzzle-burst .28s ease-out forwards;
+  animation: cannon-muzzle-burst .23s ease-out forwards;
 }
 @keyframes cannon-muzzle-burst {
   0% { opacity: 1; transform: translate(-50%, -50%) scale(.4); }
-  45% { opacity: 1; transform: translate(-50%, -50%) scale(2.4); }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(3.5); }
+  28% { opacity: 1; transform: translate(-50%, -50%) scale(1.8); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.7); }
 }
 #cannonFireBtn {
   position: absolute;
