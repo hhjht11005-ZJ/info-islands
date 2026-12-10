@@ -13382,6 +13382,10 @@
   const cannonMode = { active: false, savedZoom: 1, aimX: window.innerWidth / 2, aimY: window.innerHeight / 2, drag: null, suppressClick: false };
   const cannonEffects = [];
   const cannonShots = new Set();
+  const cannonBursts = new Set();
+  const cannonDebrisGeometry = new THREE.DodecahedronGeometry(1, 0);
+  const cannonDebrisMatrix = new THREE.Object3D();
+  let cannonSmokeTexture;
   const cannonBallGeometry = new THREE.SphereGeometry(1, 14, 10);
   const cannonTrailGeometry = new THREE.SphereGeometry(1, 10, 6);
   const cannonAimNdc = new THREE.Vector2();
@@ -13469,6 +13473,7 @@
     cannonImpactPoint = null;
     cannonImpactEl.classList.remove("show");
     [...cannonShots].forEach(disposeCannonShot);
+    cannonBursts.forEach(disposeCannonBurst);
     camera.zoom = cannonMode.savedZoom;
     camera.updateProjectionMatrix();
     controls.enabled = true;
@@ -13626,7 +13631,103 @@
     camera.updateMatrixWorld();
     updateCannonView(t);
     cannonShots.forEach((shot) => updateCannonShot(shot, t));
+    cannonBursts.forEach((burst) => updateCannonBurst(burst, t));
     if (cannonImpactPoint) placeCannonEffect(cannonImpactEl, cannonImpactPoint);
+  }
+  function getCannonSmokeTexture() {
+    if (cannonSmokeTexture) return cannonSmokeTexture;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    const puffs = [[64, 64, 48], [37, 46, 28], [86, 45, 35], [48, 86, 34], [85, 78, 36]];
+    for (const [x, y, radius] of puffs) {
+      const gradient = ctx.createRadialGradient(x - radius * 0.12, y - radius * 0.18, 0, x, y, radius);
+      gradient.addColorStop(0, "rgba(255, 249, 232, .86)");
+      gradient.addColorStop(0.48, "rgba(209, 192, 168, .49)");
+      gradient.addColorStop(1, "rgba(157, 139, 120, 0)");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 128, 128);
+    }
+    cannonSmokeTexture = new THREE.CanvasTexture(canvas);
+    cannonSmokeTexture.encoding = THREE.sRGBEncoding;
+    return cannonSmokeTexture;
+  }
+  function spawnCannonBurst(point, sourceColor, startedAt) {
+    if (cannonBursts.size >= 3) disposeCannonBurst(cannonBursts.values().next().value);
+    const mobile = renderer.domElement.clientWidth <= 767;
+    const chunks = new THREE.InstancedMesh(cannonDebrisGeometry, new THREE.MeshStandardMaterial({
+      flatShading: true, roughness: 0.9, emissive: 0x352014, emissiveIntensity: 0.6
+    }), mobile ? 38 : 56);
+    chunks.name = "cannonImpactDebris";
+    chunks.frustumCulled = false;
+    chunks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const fromCamera = camera.position.clone().sub(point);
+    const size = THREE.MathUtils.clamp(fromCamera.length() / camera.zoom / 74, 0.6, 1.8);
+    const surfaceOffset = fromCamera.normalize();
+    const origin = point.clone().addScaledVector(surfaceOffset, 0.7 * size);
+    const baseColor = sourceColor?.isColor ? sourceColor.clone().lerp(new THREE.Color(0xb49471), 0.4) : new THREE.Color(0x9b8066);
+    const lightChunk = new THREE.Color(0xffd49a);
+    const fragments = Array.from({ length: chunks.count }, (_, index) => {
+      const angle = index * 2.39996;
+      const speed = (4 + Math.random() * 11) * size;
+      const velocity = new THREE.Vector3(Math.cos(angle) * speed, (5 + Math.random() * 12) * size, Math.sin(angle) * speed);
+      velocity.addScaledVector(surfaceOffset, 6 * size);
+      chunks.setColorAt(index, baseColor.clone().lerp(lightChunk, index % 6 === 0 ? 0.65 : Math.random() * 0.38));
+      return {
+        velocity, size: (0.13 + Math.random() * 0.5) * size,
+        spin: (Math.random() - 0.5) * 17,
+        lifetime: 0.9 + Math.random() * 1.4
+      };
+    });
+    const smoke = Array.from({ length: mobile ? 12 : 18 }, (_, index) => {
+      const angle = index * 2.39996;
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: getCannonSmokeTexture(), transparent: true, opacity: 0, depthWrite: false,
+        color: index % 3 === 0 ? 0xa49382 : 0xd4bba1,
+        rotation: angle
+      }));
+      sprite.name = "cannonImpactSmoke";
+      return {
+        sprite, delay: (index % 5) * 0.055,
+        velocity: new THREE.Vector3(Math.cos(angle) * 3.3, 1.9 + Math.random() * 3.5, Math.sin(angle) * 3.3).multiplyScalar(size),
+        size: (4 + Math.random() * 3) * size
+      };
+    });
+    const burst = { chunks, smoke, fragments, origin, size, startedAt };
+    updateCannonBurst(burst, startedAt);
+    scene.add(chunks, ...smoke.map(({ sprite }) => sprite));
+    cannonBursts.add(burst);
+  }
+  function updateCannonBurst(burst, t) {
+    const age = Math.max(0, t - burst.startedAt);
+    if (age >= 2.8) {
+      disposeCannonBurst(burst);
+      return;
+    }
+    burst.fragments.forEach(({ velocity, size, spin, lifetime }, index) => {
+      const fade = THREE.MathUtils.clamp((lifetime - age) / 0.55, 0, 1);
+      cannonDebrisMatrix.position.copy(burst.origin).addScaledVector(velocity, age);
+      cannonDebrisMatrix.position.y -= 6.5 * burst.size * age * age;
+      cannonDebrisMatrix.rotation.set(index + spin * age, spin * age * 0.67, index - spin * age);
+      cannonDebrisMatrix.scale.set(size * fade, size * fade * 0.67, size * fade * 0.86);
+      cannonDebrisMatrix.updateMatrix();
+      burst.chunks.setMatrixAt(index, cannonDebrisMatrix.matrix);
+    });
+    burst.chunks.instanceMatrix.needsUpdate = true;
+    burst.smoke.forEach(({ sprite, velocity, size, delay }) => {
+      const elapsed = Math.max(0, age - delay);
+      const progress = elapsed / (2.8 - delay);
+      sprite.position.copy(burst.origin).addScaledVector(velocity, elapsed * (1 - 0.22 * progress));
+      sprite.scale.setScalar(size * (0.4 + Math.sqrt(progress) * 1.65));
+      sprite.material.opacity = Math.min(1, elapsed * 8) * Math.pow(1 - progress, 1.2) * 0.66;
+    });
+  }
+  function disposeCannonBurst(burst) {
+    scene.remove(burst.chunks, ...burst.smoke.map(({ sprite }) => sprite));
+    burst.chunks.dispose();
+    burst.chunks.material.dispose();
+    burst.smoke.forEach(({ sprite }) => sprite.material.dispose());
+    cannonBursts.delete(burst);
   }
   function fireCannon(x = cannonMode.aimX, y = cannonMode.aimY) {
     if (!cannonMode.active) return;
@@ -13645,7 +13746,10 @@
     const seaPoint = cannonAimRay.ray.intersectPlane(cannonSeaLevel, new THREE.Vector3());
     const targetPoint = hit ? hit.point : seaPoint || cannonAimRay.ray.at(145, new THREE.Vector3());
     launchCannonProjectile(targetPoint, () => {
-      if (hit) markCannonDamage(hit.object, findCannonCharacter(hit.object));
+      if (hit) {
+        spawnCannonBurst(targetPoint, hit.object.material?.color, clock.getElapsedTime());
+        markCannonDamage(hit.object, findCannonCharacter(hit.object));
+      }
       const impact = cannonImpactEl;
       cannonImpactPoint = targetPoint;
       impact.dataset.kind = hit ? "hit" : seaPoint ? "splash" : "air";
