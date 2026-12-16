@@ -18,15 +18,16 @@ function system() {
  const realAuthenticateTeacher = gas.authenticateTeacher_;
  Object.assign(gas,{sheetOn_:(s,n)=>s.getSheetByName(n),masterSs_:()=>ss,leaderboardSheetOn_:target=>target.getSheetByName('Leaderboard'),now_:()=>new Date().toISOString(),resolveStudentContext_:req=>({targetSs:teacherSs(req.teacherId||'A'),teacherId:req.teacherId||'A'}),authenticateTeacher_:req=>({ok:true,targetSs:teacherSs(req.teacherId||'A'),teacher:{teacherId:req.teacherId||'A'}}),upsertGlobalLeaderboard_:()=>{}});
  const store=new Map([['island_teacher_id','A']]);
- const localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),key:i=>[...store.keys()][i],get length(){return store.size},removeItem:k=>store.delete(k)};
+ const storageFor=store=>({getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),key:i=>[...store.keys()][i],get length(){return store.size},removeItem:k=>store.delete(k)});
+ const localStorage=storageFor(store);
  const args={grade:7,room:1,seat:3,name:'模擬學生',pinCode:'mock',isConfirmSetup:true};
  const key={grade:7,className:'701',seat:3,studentKey:'7_701_3',name:args.name};
  const post=req=>gas.dispatchPost_(structuredClone(req));
  const requests=[];
  let drop=false,hold=false,previous=null;
- const load=(search='')=>{
+ const load=(search='',isolatedStorage)=>{
  const window={location:{search},APP_CONFIG:{API_URL:'',LEADERBOARD_URL:'local_mock'}};
- const ctx=vm.createContext({window,console:{log(){},warn(){},error:console.error},localStorage,document:new EventTarget(),CustomEvent,setTimeout,clearTimeout,URLSearchParams,AbortController,fetch:async(_u,opt)=>{
+ const ctx=vm.createContext({window,console:{log(){},warn(){},error:console.error},localStorage:isolatedStorage?storageFor(isolatedStorage):localStorage,document:new EventTarget(),CustomEvent,setTimeout,clearTimeout,URLSearchParams,AbortController,fetch:async(_u,opt)=>{
  const req=JSON.parse(opt.body);requests.push(req);
  if(drop && (!req.action || req.action === 'save_avatar'))throw Error('offline');
  if(hold && !req.action){previous=req;return {ok:true,json:async()=>({status:'ok'})}}
@@ -46,7 +47,7 @@ function system() {
  await result; await S.uploadLeaderboardScore(S.profile, {unitId:u,difficulty:d,wrongQuestions:ev.wrongQuestions,quizAttemptId:ev.eid},{force:true});
  };
  const state=()=>JSON.parse(JSON.stringify({score:A.quizStats().totalScore,coins:A.wallet().coins,tickets:A.wallet().avail,progress:S.collectCompletedProgress(S.profile),history:S.events().map(e=>e.unit+' '+e.difficulty+' '+e.correct+'/'+e.total+'='+e.score)}));
- return {window,A,S,quiz,login,state};
+ return {window,A,S,quiz,login,state,document:ctx.document};
  };
  return {db,ss,gas,load,post,requests,key,teacherSs,realAuthenticateTeacher,setDrop:v=>drop=v,setHold:v=>hold=v,resume:()=>post(previous),avatar:()=>JSON.parse(ss.getSheetByName('Leaderboard').rows[1][9])};
 }

@@ -7,6 +7,29 @@
   const GAS_TIMEOUT_MS = 10000;
   const GAS_BOOT_TIMEOUT_MS = 8000;
   const GAS_LOGIN_TIMEOUT_MS = 8000;
+  const newAvatarWriter = () => window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const avatarConflicts = new Map();
+  const avatarIdentity = p => `${p.teacherId || ""}:${p.className || p.cls}:${Number(p.seat)}`;
+  function prepareAvatarWrite(avatar, p) {
+    if (avatarConflicts.has(avatarIdentity(p))) return null;
+    return { ...avatar, syncWriter: p.avatarWriter || "" };
+  }
+  function handleAvatarResult(data, payload) {
+    if (data?.status !== "avatar_conflict" && !data?.avatarConflict) return;
+    const key = avatarIdentity(payload);
+    const first = !avatarConflicts.has(key);
+    avatarConflicts.set(key, data.message);
+    // Conflicted snapshots must not loop in the offline queue. Quiz attempts
+    // remain in their separate queue and can still be saved without an avatar.
+    const pending = ls.get(AV_PENDING, {});
+    for (const [id, item] of Object.entries(pending)) {
+      if (avatarIdentity(item) === key) delete pending[id];
+    }
+    ls.set(AV_PENDING, pending);
+    if (first && Store.profile && avatarIdentity(Store.profile) === key && payload.teacherId === getTeacherId()) {
+      document.dispatchEvent(new CustomEvent("ii:avatar-sync-conflict", { detail: { message: data.message } }));
+    }
+  }
   const ls = {
     get(k, def) { try { const v = (window.StudentStorage || localStorage).getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } },
     set(k, v) { try { (window.StudentStorage || localStorage).setItem(k, JSON.stringify(v)); } catch (e) { console.warn(e); } }
@@ -764,16 +787,16 @@
           delete clonedAvatar.look.equipped;
         }
       }
-      payload.avatar = clonedAvatar;
+      payload.avatar = prepareAvatarWrite(clonedAvatar, profile);
     } else if (honorTokens.length > 0) {
-      payload.avatar = {
+      payload.avatar = prepareAvatarWrite({
         presetLocked: false,
         presetId: "",
         starCoins: 0,
         vouchers: { easy: 0, medium: 0, hard: 0 },
         look: { hair: "male_gojo", hairColor: "silver", face: "calm", citadelHonors: honorTokens },
         citadelTokens
-      };
+      }, profile);
     }
     return {
       studentKey: buildStudentKey(grade, className, seat),
@@ -864,6 +887,10 @@
     }
   }
   async function postLeaderboardPayload(url, payload) {
+    if (avatarConflicts.has(avatarIdentity(payload))) {
+      payload = { ...payload };
+      delete payload.avatar;
+    }
     // text/plain;charset=utf-8 可避開瀏覽器 CORS 預檢 (OPTIONS)，讓 GAS doPost 順利接收
     const r = await fetchWithTimeout(url, {
       method: "POST",
@@ -873,6 +900,7 @@
     if (!r.ok) throw new Error("伺服器回應 " + r.status);
     const data = await r.json();
     rejectStudentSession(data, payload);
+    handleAvatarResult(data, payload);
     if (!data || data.status !== "ok") {
       throw new Error((data && data.message) || "風雲榜寫入失敗");
     }
@@ -888,6 +916,7 @@
     if (!r.ok) throw new Error("伺服器回應 " + r.status);
     const data = await r.json();
     rejectStudentSession(data, payload);
+    handleAvatarResult(data, payload);
     return data;
   }
 
@@ -1281,9 +1310,11 @@
     const p = explicitProfile || Store.profile;
     if (!p || p.teacherId !== getTeacherId() || !getLeaderboardUrl() || !avatarState) return Promise.resolve({ ok: false, skipped: true });
     const teacherId = getTeacherId();
+    const avatar = prepareAvatarWrite(avatarState, p);
+    if (!avatar) return Promise.resolve({ ok: false, status: "avatar_conflict" });
     const key = `${teacherId}:${p.cls}:${p.seat}`;
     const payload = { action: "save_avatar", grade: String(parseGradeFromCls(p)), className: String(p.cls),
-      seat: String(p.seat), name: p.name, teacherId: p.teacherId ?? teacherId, studentToken: p.studentToken, avatar: avatarState };
+      seat: String(p.seat), name: p.name, teacherId: p.teacherId ?? teacherId, studentToken: p.studentToken, avatar };
     const pending = ls.get(AV_PENDING, {});
     pending[key] = payload;
     ls.set(AV_PENDING, pending);
@@ -1300,6 +1331,7 @@
       try {
         const res = await postGasJson(url, payload);
         if (teacherId !== getTeacherId()) break;
+        if (res?.status === "avatar_conflict") { ok = false; continue; }
         if (res?.status !== "ok") throw new Error(res?.message || "角色儲存失敗");
         const current = ls.get(AV_PENDING, {});
         if (JSON.stringify(current[key]) === JSON.stringify(payload)) { delete current[key]; ls.set(AV_PENDING, current); }
@@ -1427,6 +1459,10 @@
 
       if (tid !== getTeacherId()) return { ok: false, msg: "教師已切換，請重新登入" };
       p.studentToken = loginRes?.student?.studentToken || "";
+      // Keep the writer in this browser's profile so a normal reload can
+      // continue its queue. A verified login starts from a new cloud snapshot.
+      p.avatarWriter = newAvatarWriter();
+      avatarConflicts.delete(avatarIdentity(p));
       const prevProfile = Store.profile;
       if (prevProfile && studentKey(prevProfile) !== studentKey(p)) {
         clearStudentLocalData(prevProfile);
