@@ -733,8 +733,27 @@ function quizHistory_(ss, className, seat, events) {
     .map(function (r) { return safeJsonParse_(r[3], null); }).filter(Boolean);
 }
 function acceptAvatar_(incoming, previous) {
-  if (previous && (Number(incoming.syncVersion) || 0) < (Number(previous.syncVersion) || 0)) return previous;
-  return mergeTeacherWallet_(incoming, previous);
+  var revision = Number(previous && previous.serverRevision) || 0;
+  var base = Number(incoming.serverRevision) || 0;
+  var writer = String(incoming.syncWriter || "");
+  // Only a writer based on the current server snapshot may take ownership.
+  // Its subsequent queued writes retain that baseline until another writer or
+  // a teacher changes the record. Device clocks never determine ownership.
+  var continuing = previous && writer && writer === previous.syncWriter && base === previous.syncBaseRevision;
+  if (!writer || (!continuing && base !== revision)) return null;
+  if (continuing && (Number(incoming.syncVersion) || 0) < (Number(previous.syncVersion) || 0)) return previous;
+  var next = mergeTeacherWallet_(incoming, previous);
+  next.serverRevision = revision + 1;
+  next.syncBaseRevision = base;
+  return next;
+}
+function avatarConflict_() {
+  return { status: "avatar_conflict", message: "角色資料已在其他裝置或由教師更新。雲端餘額已保留，請交卷後重新登入，再進行角色或獎勵操作。" };
+}
+function advanceTeacherAvatarRevision_(avatar) {
+  avatar.serverRevision = (Number(avatar.serverRevision) || 0) + 1;
+  avatar.syncWriter = "";
+  delete avatar.syncBaseRevision;
 }
 
 /* ---------- 同步儲存學生角色外觀 / 鎖定狀態 ---------- */
@@ -762,6 +781,7 @@ function saveStudentAvatar_(req) {
   var lbSh = leaderboardSheetOn_(ss);
   var hit = findLeaderboardRowByKey_(lbSh, studentKey);
   avatarObj = acceptAvatar_(avatarObj, hit ? safeJsonParse_(String(hit.row[9] || ""), null) : null);
+  if (!avatarObj) return avatarConflict_();
   var avatarJson = JSON.stringify(avatarObj);
   var ts = now_();
 
@@ -1022,6 +1042,7 @@ function unlockStudentAvatar_(req) {
   var avatarObj = safeJsonParse_(String(hit.row[9] || ""), null);
   if (!avatarObj || typeof avatarObj !== "object") avatarObj = {};
   avatarObj.reselectAllowed = true;
+  advanceTeacherAvatarRevision_(avatarObj);
   avatarObj.syncVersion = Math.max(Date.now(), (Number(avatarObj.syncVersion) || 0) + 1);
   lbSh.getRange(hit.rowNum, 10).setValue(JSON.stringify(avatarObj));
   return { status: "ok", unlocked: true, studentKey: studentKey, avatar: avatarObj };
@@ -1181,6 +1202,7 @@ function adjustStudentWallet_(req) {
     return { status: "error", message: "可用餘額不足，無法扣除" };
   }
   adjustments[resource] += delta;
+  advanceTeacherAvatarRevision_(avatar);
   avatar.teacherWallet = adjustments;
   if (resource === "coins") {
     avatar.starCoins = current + delta;
@@ -1431,7 +1453,11 @@ function recordLeaderboardAndWrongLogs_(req) {
 
   var lbSh = leaderboardSheetOn_(ss);
   var hit = findLeaderboardRowByKey_(lbSh, studentKey);
-  if (avatarObj) avatarObj = acceptAvatar_(avatarObj, hit ? safeJsonParse_(String(hit.row[9] || ""), null) : null);
+  var avatarConflict = false;
+  if (avatarObj) {
+    avatarObj = acceptAvatar_(avatarObj, hit ? safeJsonParse_(String(hit.row[9] || ""), null) : null);
+    avatarConflict = !avatarObj;
+  }
   quizHistory_(ss, className, seat, req.quizEvents);
   var incomingAvatar = avatarObj ? JSON.stringify(avatarObj) : "";
   var finalScore = totalScore;
@@ -1502,7 +1528,8 @@ function recordLeaderboardAndWrongLogs_(req) {
     }
   }
 
-  return { status: "ok" };
+  // Save quiz history, scores and progress even when the avatar snapshot is stale.
+  return avatarConflict ? { status: "ok", avatarConflict: true, message: avatarConflict_().message } : { status: "ok" };
 }
 
 /* ---------- 登入:更新名冊 ---------- */

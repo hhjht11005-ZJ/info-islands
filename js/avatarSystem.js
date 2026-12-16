@@ -1394,6 +1394,7 @@
   function sanitizeState(raw) {
     const st = blankState();
     if (raw && typeof raw === "object") {
+      st.serverRevision = Math.max(0, Number(raw.serverRevision) || 0);
       st.syncVersion = Math.max(0, Number(raw.syncVersion) || 0);
       st.reselectAllowed = raw.reselectAllowed === true;
       st.teacherWallet = sanitizeTeacherWallet(raw.teacherWallet);

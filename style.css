@@ -7252,3 +7252,29 @@ body.has-teacher-cockpit-dock .cloud-task-card { bottom: 76px; }
   white-space: nowrap;
 }
 body:has(.modal-wrap.show, #tcCockpit.show, #tcAuthModal.show) #themeReload { display: none; }
+/* Keep a sync conflict visible without interrupting an active quiz. */
+.avatar-sync-notice:not([hidden]) {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100000;
+  width: min(40rem, calc(100% - 2rem));
+  box-sizing: border-box;
+  padding: 1rem;
+  border: 2px solid #8a5714;
+  border-radius: 12px;
+  background: #fff4d6;
+  color: #38260c;
+  box-shadow: 0 4px 16px #0003;
+}
+.avatar-sync-notice button {
+  display: block;
+  margin-top: .5rem;
+  padding: .5rem 1rem;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: #fff;
+  color: #38260c;
+  cursor: pointer;
+}

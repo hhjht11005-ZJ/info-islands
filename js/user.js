@@ -529,6 +529,25 @@
   document.addEventListener("ii:login", renderChip);
   document.addEventListener("ii:citadel-updated", renderChip);
 
+  const syncNotice = document.createElement("aside");
+  syncNotice.className = "avatar-sync-notice";
+  syncNotice.hidden = true;
+  syncNotice.setAttribute("role", "alert");
+  const syncMessage = document.createElement("span");
+  const syncLogin = document.createElement("button");
+  syncLogin.type = "button";
+  syncLogin.textContent = "重新登入";
+  syncLogin.onclick = () => show();
+  syncNotice.append(syncMessage, syncLogin);
+  document.body.appendChild(syncNotice);
+  document.addEventListener("ii:avatar-sync-conflict", ({ detail }) => {
+    syncMessage.textContent = detail.message;
+    syncNotice.hidden = false;
+  });
+  for (const event of ["ii:login", "ii:logout", "ii:teacher-changed"]) {
+    document.addEventListener(event, () => { syncNotice.hidden = true; });
+  }
+
   const teacherEntryBtn = $("#loginTeacherEntryBtn", modal);
   if (teacherEntryBtn) {
     teacherEntryBtn.addEventListener("click", () => {
