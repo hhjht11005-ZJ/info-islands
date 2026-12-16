@@ -1,3 +1,6 @@
+import { dream } from './theme.js';
+import { islandArt, emblem } from "./voyageArt.js";
+
 /* 單元線上測驗:(難度選擇) → 作答 → 批改 → 本機記錄 / 徽章 → 送到 Google 試算表 */
 (() => {
   const ISLANDS = window.ISLANDS;
@@ -28,7 +31,7 @@
 
   const wrap = document.createElement("div");
   wrap.id = "quizModal"; wrap.className = "modal-wrap";
-  wrap.innerHTML = `<div class="modal quiz" role="dialog" aria-modal="true"><button class="close" id="quizClose" aria-label="關閉">✕</button><div id="quizBody"></div></div>`;
+  wrap.innerHTML = `<div class="modal quiz" role="dialog" aria-modal="true" aria-labelledby="quizTitle"><button class="close" id="quizClose" aria-label="關閉">✕</button><div id="quizBody"></div></div>`;
   document.body.appendChild(wrap);
   const body = wrap.querySelector("#quizBody");
   wrap.querySelector("#quizClose").onclick = close;
@@ -49,7 +52,7 @@
   /* ---- 批改 ---- */
   const norm = s => String(s).trim().toLowerCase().replace(/\s+/g, "").replace(/[０-９]/g, d => String.fromCharCode(d.charCodeAt(0) - 65248));
   function isCorrect(q, a) {
-    if (a === undefined || a === null || a === "" || (Array.isArray(a) && !a.length)) return false;
+    if (isBlank(a)) return false;
     switch (q.type) {
       case "single": return a === q.answer;
       case "tf": return a === q.answer;
@@ -61,14 +64,15 @@
   const showAns = (q) => q.type === "single" ? `${L[q.answer]}. ${q.options[q.answer]}` :
     q.type === "tf" ? (q.answer ? "○ 正確" : "✕ 錯誤") :
     q.type === "multi" ? q.answer.map(i => `${L[i]}. ${q.options[i]}`).join("、") : q.answer[0];
-  const showMine = (q, a) => a === undefined || a === "" || (Array.isArray(a) && !a.length) ? "(未作答)" :
+  const isBlank = a => a == null || (typeof a === "string" && !a.trim()) || (Array.isArray(a) && !a.length);
+  const showMine = (q, a) => isBlank(a) ? "(未作答)" :
     q.type === "single" ? `${L[a]}. ${q.options[a]}` : q.type === "tf" ? (a ? "○ 正確" : "✕ 錯誤") :
     q.type === "multi" ? a.map(i => L[i]).join("、") : a;
 
   function avatarReminder() {
     const AV = window.AvatarSystem;
     if (!AV || (typeof AV.isAvatarLocked === "function" && AV.isAvatarLocked(AV.getState()))) return "";
-    return `<div class="q-avatar-reminder"><b>💡 先設定角色，才能開始累積獎勵</b><p>鎖定角色前完成的測驗仍會記錄進度與徽章，但星幣和兌換券不補發。</p><button type="button" data-quiz-choose-avatar>前往角色設定</button></div>`;
+    return `<div class="q-avatar-reminder"><div><b>先鎖定角色，才能累積獎勵</b><p>現在作答仍會記錄進度與徽章，星幣與兌換券不補發。</p></div><button type="button" data-quiz-choose-avatar>設定角色</button></div>`;
   }
   wrap.addEventListener("click", (event) => {
     if (!event.target.closest("[data-quiz-choose-avatar]")) return;
@@ -91,11 +95,17 @@
   }
   function head(info, diff) {
     const lv = diff && window.CONTENT[info.isl.id + "-" + (info.isl.sequence.indexOf(info.s) + 1)].quiz.levels;
+    if (dream) {
+      const tag = lv && lv[diff] ? `<span class="badge">${lv[diff].label} · ${DIFF_NAME[diff]}</span>` : "";
+      return `<div class="q-head" style="--c:${info.isl.color}"><div>
+        <span class="voy-kicker">${info.isl.name} · ${termLabel(info.s.grade, info.s.term)}</span> ${tag}
+        <h2 id="quizTitle">${esc(info.s.unit)} · 單元測驗</h2></div>${islandArt(info.isl.id)}</div>`;
+    }
     const tag = lv && lv[diff] ? `<span class="badge">${lv[diff].icon} ${lv[diff].label}（${DIFF_NAME[diff]} · ${lv[diff].questions.length} 題）</span>` : "";
     return `<div class="q-head" style="--c:${info.isl.color}"><span class="badge">${info.isl.emoji} ${info.isl.name}</span>
-      <span class="badge">${termLabel(info.s.grade, info.s.term)}</span>${tag}<h2>${esc(info.s.unit)} · 單元測驗</h2></div>`;
+      <span class="badge">${termLabel(info.s.grade, info.s.term)}</span>${tag}<h2 id="quizTitle">${esc(info.s.unit)} · 單元測驗</h2></div>`;
   }
-  const histRows = (hist) => `<div class="hist"><b>我的紀錄</b>(最佳 ${Math.max(...hist.map(e => e.score))} 分)<ul>${hist.slice(-5).reverse().map(e => `<li>${new Date(e.ts).toLocaleString("zh-TW", { hour12: false })}${e.difficulty ? ` [${DIFF_NAME[e.difficulty]}]` : ""} — <b>${e.score}</b> 分(${e.correct}/${e.total})</li>`).join("")}</ul></div>`;
+  const histRows = (allHist) => { const hist = allHist.filter(e => !e.legacyProgressOnly); return hist.length ? `<div class="hist"><b>我的紀錄</b>(最佳 ${Math.max(...hist.map(e => e.score))} 分)<ul>${hist.slice(-5).reverse().map(e => `<li>${new Date(e.ts).toLocaleString("zh-TW", { hour12: false })}${e.difficulty ? ` [${DIFF_NAME[e.difficulty]}]` : ""} — <b>${e.score}</b> 分(${e.correct}/${e.total})</li>`).join("")}</ul></div>` : `<p class="hist">已有過關紀錄，舊版未保存作答明細。</p>`; };
 
   function intro(key, info) {
     const Q = window.CONTENT[key].quiz, hist = Store.quizEvents(key);
@@ -103,17 +113,19 @@
     if (hasLevels(key)) {
       const badges = Store.badges().filter(b => b.unit === key).map(b => b.type);
       body.innerHTML = head(info) + `<div class="q-pad">${avatarReminder()}
-        <p>請選擇挑戰難度。<b>任何難度達 ${passTarget} 分以上</b>都算通過本單元(島嶼建築會升級);挑戰「中」與「難」還能獲得徽章!成績會記到「${esc(Store.profile.name)}」名下。</p>
+    ${dream ? `<div class="voy-section"><h3>選擇挑戰難度</h3><span>挑戰者　${esc(Store.profile.name)}</span></div>
+        <p class="q-guide">每關達 ${passTarget} 分即通過，首次過關會增加島嶼完成度。</p>` : `<p>請選擇挑戰難度。<b>任何難度達 ${passTarget} 分以上</b>都算通過本單元(島嶼建築會升級);挑戰「中」與「難」還能獲得徽章!成績會記到「${esc(Store.profile.name)}」名下。</p>`}
+
         <div class="diff-cards">${DIFFS.filter(d => Q.levels[d]).map(d => {
-          const lv = Q.levels[d], mine = hist.filter(e => e.difficulty === d);
+          const lv = Q.levels[d], mine = hist.filter(e => !e.legacyProgressOnly && e.difficulty === d);
           const best = mine.length ? Math.max(...mine.map(e => e.score)) : null;
           const got = lv.badge && badges.includes(lv.badge);
           const qCount = Array.isArray(lv.questions) ? lv.questions.length : 0;
           return `<button type="button" class="diff-card d-${d}" data-d="${d}">
-            <span class="dc-ico">${lv.icon}</span><span class="dc-lv">${DIFF_NAME[d]}</span>
+            <span class="dc-ico">${dream ? emblem(d) : lv.icon}</span><span class="dc-lv">${DIFF_NAME[d]}</span>
             <b>${lv.label}</b><span class="dc-desc">${esc(lv.desc)}</span>
-            <span class="dc-meta">${qCount} 題 · 及格 ${passTarget} 分</span>
-            ${lv.badge ? `<span class="dc-badge${got ? " got" : ""}">${BADGES[lv.badge].icon} ${BADGES[lv.badge].name}${got ? " ✔" : "(未獲得)"}</span>` : `<span class="dc-badge none">入門無徽章</span>`}
+            <span class="dc-meta">${qCount} 題 · ${passTarget} 分及格</span>
+            ${lv.badge ? `<span class="dc-badge${got ? " got" : ""}">${BADGES[lv.badge].icon} ${BADGES[lv.badge].name}${got ? " ✔" : "(未獲得)"}</span>` : `<span class="dc-badge none">入門練習</span>`}
             <span class="dc-best">${best === null ? "尚未挑戰" : `最佳 ${best} 分`}</span></button>`;
         }).join("")}</div>
         ${hist.length ? histRows(hist) : ""}</div>`;
@@ -130,25 +142,27 @@
   function run(key, info, diff) {
     const C = cfgOf(key, diff), t0 = Date.now();
     const questions = C.questions;
-    let currentIndex = 0;
-    const initPct = questions.length ? ((currentIndex + 1) / questions.length) * 100 : 0;
     body.innerHTML = head(info, C.diff) + `<form class="q-pad" id="qForm">${avatarReminder()}
-      <div class="q-progress-wrap" aria-live="polite">
-        <div class="q-progress-info">
-          <span class="q-progress-label" id="qProgressText">第 ${currentIndex + 1} / ${questions.length} 題</span>
-          <span class="q-progress-pct" id="qProgressPct">${Math.round(initPct)}%</span>
+      <div class="q-progress-wrap">
+        <div class="q-meter">
+          <div class="q-progress-info" aria-live="polite">
+            <span id="qProgressText"></span><span class="q-progress-pct" id="qProgressPct"></span>
+          </div>
+          <div class="q-progress-track" role="progressbar" aria-label="已答題數" aria-valuemin="0" aria-valuemax="${questions.length}">
+            <div class="q-progress-bar" id="qProgressBar"></div>
+          </div>
         </div>
-        <div class="q-progress-track" role="progressbar" aria-valuemin="1" aria-valuemax="${questions.length}" aria-valuenow="${currentIndex + 1}">
-          <div class="q-progress-bar" id="qProgressBar" style="width:${initPct}%"></div>
+        <div class="q-jumps" role="group" aria-label="跳到指定題目">
+          ${questions.map((_, n) => `<button type="button" data-jump="${n}">${n + 1}</button>`).join("")}
         </div>
       </div>
-      ${questions.map((q, n) => `<fieldset class="qq${n === 0 ? " active-q" : ""}" data-id="${q.id}" data-idx="${n}"><legend><span class="qn">${n + 1}</span> <span class="q-step-tag">第 ${n + 1} / ${questions.length} 題</span> ${esc(q.q).replace(/\n/g, "<br>")} <span class="lv">${q.level}${q.type === "multi" ? " · 多選" : ""}</span></legend>
+      ${questions.map((q, n) => `<fieldset class="qq${n === 0 ? " active-q" : ""}" data-id="${q.id}" data-idx="${n}" tabindex="-1"><legend><span class="qn">${n + 1}</span> ${esc(q.q).replace(/\n/g, "<br>")} <span class="lv">${q.level}${q.type === "multi" ? " · 多選" : ""}</span></legend>
         ${q.type === "tf" ? `<label class="opt"><input type="radio" name="${q.id}" value="true"> ○ 正確</label><label class="opt"><input type="radio" name="${q.id}" value="false"> ✕ 錯誤</label>` : ""}
         ${q.type === "single" ? q.options.map((o, i) => `<label class="opt"><input type="radio" name="${q.id}" value="${i}"> <b>${L[i]}.</b> ${esc(o)}</label>`).join("") : ""}
         ${q.type === "multi" ? q.options.map((o, i) => `<label class="opt"><input type="checkbox" name="${q.id}" value="${i}"> <b>${L[i]}.</b> ${esc(o)}</label>`).join("") : ""}
         ${q.type === "fill" ? `<input class="fillin" type="text" name="${q.id}" autocomplete="off" placeholder="請輸入答案">` : ""}
       </fieldset>`).join("")}
-      <p class="err" id="qErr"></p>
+      <p class="err" id="qErr" role="alert"></p>
       <button class="btn-primary" id="qSubmitBtn" type="submit">交卷</button>
       ${C.diff ? ` <button class="btn-ghost" type="button" id="qBack">← 重選難度</button>` : ""}</form>`;
     const form = body.querySelector("#qForm");
@@ -162,40 +176,48 @@
       if (submitBtn) submitBtn.textContent = "交卷";
     };
     const back = body.querySelector("#qBack"); if (back) back.onclick = () => intro(key, info);
-    const updateProgress = (idx) => {
-      if (typeof idx === "number" && idx >= 0 && idx < questions.length) {
-        currentIndex = idx;
-      }
-      const pct = questions.length ? ((currentIndex + 1) / questions.length) * 100 : 0;
-      const txtEl = form.querySelector("#qProgressText");
-      const pctEl = form.querySelector("#qProgressPct");
-      const barEl = form.querySelector("#qProgressBar");
-      const trackEl = form.querySelector(".q-progress-track");
-      if (txtEl) txtEl.textContent = `第 ${currentIndex + 1} / ${questions.length} 題`;
-      if (pctEl) pctEl.textContent = `${Math.round(pct)}%`;
-      if (barEl) barEl.style.width = `${pct}%`;
-      if (trackEl) trackEl.setAttribute("aria-valuenow", String(currentIndex + 1));
-      form.querySelectorAll(".qq").forEach((fs, i) => fs.classList.toggle("active-q", i === currentIndex));
-    };
-    form.querySelectorAll(".qq").forEach((fs, idx) => {
-      fs.addEventListener("change", () => { resetSubmitConfirm(); updateProgress(idx); });
-      fs.addEventListener("input", () => resetSubmitConfirm());
-      fs.addEventListener("focusin", () => updateProgress(idx));
-      fs.addEventListener("click", () => updateProgress(idx));
+    const fields = [...form.querySelectorAll(".qq")];
+    const jumps = [...form.querySelectorAll("[data-jump]")];
+    // 進度、漏答提醒和交卷共用同一份讀值，判斷題的 false 與選項 0 都是有效答案。
+    const readAnswers = () => questions.map((q, i) => {
+      const selected = fields[i].querySelector("input:checked");
+      if (q.type === "single") return selected ? +selected.value : null;
+      if (q.type === "tf") return selected ? selected.value === "true" : null;
+      if (q.type === "multi") return [...fields[i].querySelectorAll(":checked")].map(el => +el.value);
+      return fields[i].querySelector(".fillin").value;
     });
+    const updateProgress = () => {
+      const answers = readAnswers();
+      const count = answers.filter(a => !isBlank(a)).length;
+      const pct = questions.length ? Math.round(count * 100 / questions.length) : 0;
+      form.querySelector("#qProgressText").textContent = `已答 ${count} / ${questions.length} 題`;
+      form.querySelector("#qProgressPct").textContent = pct + "%";
+      form.querySelector("#qProgressBar").style.width = pct + "%";
+      form.querySelector(".q-progress-track").setAttribute("aria-valuenow", count);
+      jumps.forEach((button, i) => {
+        const answered = !isBlank(answers[i]);
+        button.classList.toggle("answered", answered);
+        button.setAttribute("aria-label", `第 ${i + 1} 題，${answered ? "已答" : "未答"}`);
+      });
+    };
+    fields.forEach((field, index) => {
+      field.addEventListener("focusin", () => {
+        fields.forEach((el, i) => el.classList.toggle("active-q", i === index));
+      });
+      jumps[index].onclick = () => {
+        field.focus({ preventScroll: true });
+        field.scrollIntoView({ block: "start" });
+      };
+    });
+    form.addEventListener("input", () => { resetSubmitConfirm(); updateProgress(); });
+    updateProgress();
     form.onsubmit = (e) => {
       e.preventDefault();
-      const answers = questions.map(q => {
-        const els = [...form.querySelectorAll(`[name="${q.id}"]`)];
-        if (q.type === "single") { const c = els.find(x => x.checked); return c ? +c.value : null; }
-        if (q.type === "tf") { const c = els.find(x => x.checked); return c ? c.value === "true" : null; }
-        if (q.type === "multi") return els.filter(x => x.checked).map(x => +x.value);
-        return els[0].value;
-      });
-      const blank = questions.filter((q, i) => answers[i] === null || answers[i] === "" || (Array.isArray(answers[i]) && !answers[i].length)).length;
+      const answers = readAnswers();
+      const blank = answers.filter(isBlank).length;
       if (blank && !submitArmed) {
         submitArmed = true;
-        if (errEl) errEl.textContent = `⚠️ 還有 ${blank} 題還沒作答，若確定要交卷請再按一次「確定交卷」。`;
+        if (errEl) errEl.textContent = `還有 ${blank} 題未作答。可點上方題號補答，或再按一次確認交卷。`;
         if (submitBtn) submitBtn.textContent = `確定交卷（尚有 ${blank} 題未答）`;
         return;
       }
@@ -219,13 +241,14 @@
       ts: Date.now(), type: "quiz", island: info.isl.id, unit: key, unitName: info.s.unit,
       grade: info.s.grade, term: info.s.term, score, correct: correctCount, total: questions.length, sec,
       unitId: key,
+      curriculumVersion: window.CONTENT[key].curriculumVersion,
       quizDifficulty: quizDiff,
       wrongQuestions,
       detail: {
         difficulty: C.diff || null,
         totalQuestions: questions.length,
         correctCount,
-        answers: questions.map((q, i) => ({ index: i + 1, id: q.id, a: answers[i], ok: marks[i] }))
+        answers: questions.map((q, i) => ({ index: i + 1, id: q.id, question: q.q, options: q.options, a: answers[i], ok: marks[i] }))
       }
     };
     if (C.diff) ev.difficulty = C.diff;      // 送往 GAS 的 payload 追加 difficulty 欄位
@@ -249,7 +272,7 @@
       voucherRes = AV.recordQuizVoucher(stageToken);
     }
 
-    const addEventPromise = Store.addEvent(ev);
+    const addEventPromise = Store.addEvent(ev, { deferLeaderboard: true });
     let bonusRes = null;
     if (AV && typeof AV.evaluateBonusRewards === "function") {
       bonusRes = AV.evaluateBonusRewards({
@@ -262,6 +285,7 @@
         events: Store.events()
       });
     }
+    const leaderboardSyncPromise = Store.uploadLeaderboardScore(Store.profile, { quizAttemptId: ev.eid, unitId: key, difficulty: quizDiff, wrongQuestions }, { force: true });
     const bonusAchs = (bonusRes && Array.isArray(bonusRes.achievements)) ? bonusRes.achievements : [];
     const bonusCelebrateHtml = (avatarLocked && bonusAchs.length > 0)
       ? `<div class="q-bonus-celebrate" id="qBonusCelebrate" role="status">
@@ -285,23 +309,27 @@
     const rewardNoticeHtml = pass
       ? (!avatarLocked
           ? `<div class="q-avatar-lock-card" id="qAvatarLockCard" role="status">
-               <div class="q-alc-msg">🔒 尚未選定專屬角色：本次已獲得徽章與進度，先至「角色更衣室」鎖定角色即可開啟星幣與兌換券累積</div>
+               <div class="q-alc-msg">本次進度已記錄。到「學習成果 → 基礎造型」鎖定角色，往後的挑戰才能累積星幣與兌換券。</div>
                <button type="button" class="btn-primary q-alc-btn" id="qGoAvatarBtn">🧙 前往選角</button>
              </div>`
           : (voucherRes && voucherRes.gained
-              ? `<div class="q-reward-award">🎟️<div><b>獲得 +1 🎟️「${esc(voucherRes.ticket)}」</b><br><small>可至「📈 學習成果 → 角色更衣室」兌換專屬裝備！</small></div></div>`
+              ? `<div class="q-reward-award">🎟️<div><b>獲得 1 張${esc(voucherRes.ticket)}</b><br><small>到「學習成果 → 神裝商店」兌換裝備。</small></div></div>`
               : ""))
       : "";
 
     body.innerHTML = head(info, C.diff) + `<div class="q-pad"><div class="result ${pass ? "pass" : "fail"}">
-        <div class="score">${score}<small>分</small></div>
+    ${dream ? `<div class="score" style="--score:${score}%"><span>${score}<small> 分</small></span></div>
+        <div><b>${pass ? "挑戰成功！" : "再接再厲！"}</b><br>答對 ${correctCount} / ${questions.length} 題 · 用時 ${sec} 秒</div></div>
+      ${badgeInfo ? `<div class="badge-award">${badgeInfo.icon}<div><b>${newBadge ? "獲得" : "已擁有"}「${badgeInfo.name}」</b><br><small>到「學習成果 → 成果徽章」查看徽章牆。</small></div></div>` : ""}` : `<div class="score">${score}<small>分</small></div>
         <div>${pass ? "🎉 通過!" : "💪 再接再厲!"} 答對 ${correctCount} / ${questions.length} 題 · 用時 ${sec} 秒${pass && C.diff ? "<br>本單元已累計通過,島嶼繁榮度會跟著提升!" : ""}</div></div>
-      ${badgeInfo ? `<div class="badge-award">${badgeInfo.icon}<div><b>${newBadge ? "獲得" : "已擁有"}「${badgeInfo.name}」</b><br><small>可在「📈 學習成果」查看你的徽章牆</small></div></div>` : ""}
+      ${badgeInfo ? `<div class="badge-award">${badgeInfo.icon}<div><b>${newBadge ? "獲得" : "已擁有"}「${badgeInfo.name}」</b><br><small>可在「📈 學習成果」查看你的徽章牆</small></div></div>` : ""}`}
+
       ${rewardNoticeHtml}
       ${bonusCelebrateHtml}
       <p class="sync" id="qSync">⏳ 正在記錄成績…</p>
+      <h3>答題解析</h3>
       ${questions.map((q, i) => `<div class="review ${marks[i] ? "ok" : "no"}"><b>${marks[i] ? "✔" : "✘"} 第 ${i + 1} / ${questions.length} 題</b> ${esc(q.q).replace(/\n/g, "<br>")}
-        <div class="ans">你的答案:${esc(showMine(q, answers[i]))}${marks[i] ? "" : `<br>正確答案:<b>${esc(showAns(q))}</b>`}</div>
+        <div class="ans">你的答案　${esc(showMine(q, answers[i]))}${marks[i] ? "" : `<br>正確答案　<b>${esc(showAns(q))}</b>`}</div>
         <div class="exp">💡 ${esc(q.explain)}</div></div>`).join("")}
       <button class="btn-primary" id="qAgain">再測一次</button> ${C.diff ? `<button class="btn-ghost" id="qLevel">換難度</button> ` : ""}<button class="btn-ghost" id="qDone">完成</button></div>`;
     body.querySelector("#qAgain").onclick = () => run(key, info, C.diff);
@@ -319,7 +347,9 @@
         }
       };
     }
-    const r = await addEventPromise, el = body.querySelector("#qSync");
+    const r = await addEventPromise;
+    r.leaderboardSyncPromise = leaderboardSyncPromise;
+    const el = body.querySelector("#qSync");
     const hasLb = !!(r && r.leaderboardSyncPromise);
     if (el) {
       if (r.synced) {
@@ -355,5 +385,6 @@
     document.dispatchEvent(new CustomEvent("ii:quizdone", { detail: { key, island: info.isl.id, score, difficulty: C.diff } }));
   }
 
+  document.addEventListener("ii:logout", close);
   window.Quiz = { open, hasQuiz, hasLevels: (k) => hasQuiz(k) && hasLevels(k), BADGES, DIFF_NAME };
 })();

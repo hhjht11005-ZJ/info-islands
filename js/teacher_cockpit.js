@@ -6,6 +6,9 @@ import QRCode from "qrcode";
   const LEGACY_TEACHER_SESSION_KEY = "ii:teacher_cockpit_session_v2";
   const TEACHER_SESSION_PRIMARY_KEY = "ii_teacher_session";
   const TEACHER_SESSION_KEY = "island_teacher_session";
+  for (const key of ["ii_teacher_session", "island_teacher_session", "ii:teacher_cockpit_pwd", "ii:teacher_cockpit_session_v2", "ii:teacher_session", "ii:teacher_pwd", "ii:teacher_password", "island_teacher_password"]) {
+    try { const value = sessionStorage.getItem(key); if (value && (value.includes('"password"') || !value.startsWith("{"))) sessionStorage.removeItem(key); } catch {}
+  }
   const TEACHER_SESSION_TTL_MS = 4 * 60 * 60 * 1000;
   const DIFF_LABELS = { easy: "易", medium: "中", hard: "難", single: "標準" };
   const LETTERS = "ABCDE";
@@ -318,7 +321,7 @@ import QRCode from "qrcode";
     hasLoadedDashboard: false,
     teacherSession: null, // { teacherId, schoolName, teacherName, account, password, expiresAt }
     teacher: null, // { teacherId, schoolName, teacherName, account }
-    teacherPassword: "",
+    teacherCredential: "",
     authTab: "login", // "login" | "register"
     selectedClass: "",
     isPrivacyMode: true,
@@ -355,19 +358,19 @@ import QRCode from "qrcode";
 
   function isTeacherSessionValid(sess) {
     if (!sess || typeof sess !== "object") return false;
-    if (!sess.password) return false;
+    if (!sess.sessionToken) return false;
     const exp = Number(sess.expiresAt);
     if (Number.isFinite(exp) && exp > 0 && Date.now() > exp) return false;
     return true;
   }
 
   function persistTeacherSessionToStorage(sessionObj) {
-    if (!sessionObj || !sessionObj.password) return;
+    if (!sessionObj || !sessionObj.sessionToken) return;
     try {
       const jsonStr = JSON.stringify(sessionObj);
       sessionStorage.setItem(TEACHER_SESSION_PRIMARY_KEY, jsonStr);
       sessionStorage.setItem(TEACHER_SESSION_KEY, jsonStr);
-      sessionStorage.setItem(SESSION_KEY, sessionObj.password);
+      sessionStorage.setItem(SESSION_KEY, sessionObj.sessionToken);
       sessionStorage.setItem(LEGACY_TEACHER_SESSION_KEY, JSON.stringify({
         teacher: {
           teacherId: sessionObj.teacherId,
@@ -375,7 +378,7 @@ import QRCode from "qrcode";
           teacherName: sessionObj.teacherName,
           account: sessionObj.account
         },
-        password: sessionObj.password,
+        sessionToken: sessionObj.sessionToken,
         unlockCitadel: Boolean(sessionObj.unlockCitadel),
         expiresAt: sessionObj.expiresAt
       }));
@@ -384,7 +387,7 @@ import QRCode from "qrcode";
 
   function clearTeacherSession() {
     state.teacherSession = null;
-    state.teacherPassword = "";
+    state.teacherCredential = "";
     state.teacher = null;
     state.hasLoadedDashboard = false;
     try {
@@ -403,8 +406,8 @@ import QRCode from "qrcode";
   }
 
   function setTeacherSession(teacherObj, pwd, fallbackAccount = "", unlockOverride = undefined) {
-    const passwordStr = String(pwd ?? "").trim();
-    if (!passwordStr) {
+    const tokenStr = String(pwd ?? "").trim();
+    if (!tokenStr) {
       clearTeacherSession();
       return null;
     }
@@ -420,12 +423,12 @@ import QRCode from "qrcode";
       schoolName: String(t.schoolName ?? prev.schoolName ?? "").trim(),
       teacherName: String(t.teacherName ?? prev.teacherName ?? "").trim(),
       account: String(t.account ?? fallbackAccount ?? prev.account ?? "").trim(),
-      password: passwordStr,
+      sessionToken: tokenStr,
       unlockCitadel: resolvedUnlock,
-      expiresAt: Date.now() + TEACHER_SESSION_TTL_MS
+      expiresAt: prev.sessionToken === tokenStr ? prev.expiresAt : Date.now() + TEACHER_SESSION_TTL_MS
     };
     state.teacherSession = sessionObj;
-    state.teacherPassword = sessionObj.password;
+    state.teacherCredential = sessionObj.sessionToken;
     state.teacher = {
       teacherId: sessionObj.teacherId,
       schoolName: sessionObj.schoolName,
@@ -441,14 +444,14 @@ import QRCode from "qrcode";
 
   function syncTeacherSessionUnlockState(unlockFlag) {
     const sess = getTeacherSession();
-    if (!sess || !sess.password) return;
+    if (!sess || !sess.sessionToken) return;
     sess.unlockCitadel = Boolean(unlockFlag);
     state.teacherSession = sess;
     persistTeacherSessionToStorage(sess);
   }
 
   function getTeacherSession() {
-    if (state.teacherSession && state.teacherSession.password) {
+    if (state.teacherSession && state.teacherSession.sessionToken) {
       if (isTeacherSessionValid(state.teacherSession)) {
         return state.teacherSession;
       }
@@ -460,7 +463,7 @@ import QRCode from "qrcode";
         const raw = sessionStorage.getItem(key);
         if (!raw) continue;
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.password) {
+        if (parsed && parsed.sessionToken) {
           if (!isTeacherSessionValid(parsed)) {
             clearTeacherSession();
             return null;
@@ -476,12 +479,12 @@ import QRCode from "qrcode";
             schoolName: String(parsed.schoolName ?? t.schoolName ?? "").trim(),
             teacherName: String(parsed.teacherName ?? t.teacherName ?? "").trim(),
             account: String(parsed.account ?? t.account ?? "").trim(),
-            password: String(parsed.password),
+            sessionToken: String(parsed.sessionToken),
             unlockCitadel: unlockFlag,
             expiresAt: Number(parsed.expiresAt) > 0 ? Number(parsed.expiresAt) : (Date.now() + TEACHER_SESSION_TTL_MS)
           };
           state.teacherSession = restored;
-          state.teacherPassword = restored.password;
+          state.teacherCredential = restored.sessionToken;
           state.teacher = {
             teacherId: restored.teacherId,
             schoolName: restored.schoolName,
@@ -498,10 +501,10 @@ import QRCode from "qrcode";
       const legacyRaw = sessionStorage.getItem(LEGACY_TEACHER_SESSION_KEY);
       if (legacyRaw) {
         const parsed = JSON.parse(legacyRaw);
-        if (parsed && parsed.password && isTeacherSessionValid(parsed)) {
+        if (parsed && parsed.sessionToken && isTeacherSessionValid(parsed)) {
           const t = (parsed.teacher && typeof parsed.teacher === "object") ? parsed.teacher : {};
           if (t.teacherId || t.account) {
-            return setTeacherSession(t, parsed.password, t.account || "", Boolean(parsed.unlockCitadel));
+            return setTeacherSession(t, parsed.sessionToken, t.account || "", Boolean(parsed.unlockCitadel));
           }
         }
       }
@@ -509,15 +512,15 @@ import QRCode from "qrcode";
     return null;
   }
 
-  function getTeacherPassword() {
+  function getTeacherCredential() {
     const sess = getTeacherSession();
-    return sess ? sess.password : "";
+    return sess ? sess.sessionToken : "";
   }
 
   function getTeacherAuthFields() {
     const sess = getTeacherSession();
-    if (!sess) return { password: "" };
-    const out = { password: sess.password };
+    if (!sess) return { sessionToken: "" };
+    const out = { sessionToken: sess.sessionToken };
     if (sess.teacherId) out.teacherId = sess.teacherId;
     if (sess.account) out.account = sess.account;
     return out;
@@ -564,6 +567,7 @@ import QRCode from "qrcode";
     const rawUnlock = src.unlockCitadel;
     const unlockCitadel = rawUnlock === true || String(rawUnlock || "").trim().toLowerCase() === "true" || String(rawUnlock || "").trim() === "1";
     return {
+      artTheme: src.artTheme === "dream" ? "dream" : "classic",
       announcement: String(src.announcement || ""),
       targetIsland: String(src.targetIsland || ""),
       taskLinkTitle: String(src.taskLinkTitle || ""),
@@ -699,7 +703,7 @@ import QRCode from "qrcode";
         <button type="button" class="tc-tab" data-tab="completion" role="tab" aria-selected="false">📊 個別完成度</button>
         <button type="button" class="tc-tab" data-tab="roster" role="tab" aria-selected="false">📋 班級名冊管理</button>
         <button type="button" class="tc-tab" data-tab="wrong" role="tab" aria-selected="false">🎯 班級高頻錯題診斷 Top 3 ＋ 一鍵投影講解</button>
-        <button type="button" class="tc-tab" data-tab="dispatch" role="tab" aria-selected="false">📢 雲端任務派發</button>
+        <button type="button" class="tc-tab" data-tab="dispatch" role="tab" aria-selected="false">📢 任務與外觀</button>
       </nav>
 
       <div class="tc-global-status" id="tcGlobalStatus" role="status" aria-live="polite" hidden></div>
@@ -820,7 +824,7 @@ import QRCode from "qrcode";
   function updateTeacherFloatingButton() {
     if (!backToCockpitBtn) return;
     const sess = getTeacherSession();
-    const hasValidSession = Boolean(sess && sess.password);
+    const hasValidSession = Boolean(sess && sess.sessionToken);
     const isCockpitShown = cockpitWrap.classList.contains("show") && !cockpitWrap.hidden;
     const isAuthShown = authWrap.classList.contains("show") && !authWrap.hidden;
     const isStageMinimized = restorePill.classList.contains("show");
@@ -904,8 +908,8 @@ import QRCode from "qrcode";
 
   async function fetchTeacherDashboard(password, explicitSession = null) {
     const sess = explicitSession || getTeacherSession();
-    const pwd = String(password || (sess && sess.password) || "").trim();
-    const payload = { action: "teacher_dashboard", password: pwd };
+    const pwd = String(password || (sess && sess.sessionToken) || "").trim();
+    const payload = { action: "teacher_dashboard", sessionToken: pwd };
     const tid = (explicitSession && explicitSession.teacherId) || (sess && sess.teacherId) || "";
     const acc = (explicitSession && explicitSession.account) || (sess && sess.account) || "";
     if (tid) payload.teacherId = tid;
@@ -968,7 +972,7 @@ import QRCode from "qrcode";
         account: String(json.teacher.account || "").trim()
       };
       state.teacher = nextTeacher;
-      if (state.teacherSession && state.teacherSession.password) {
+      if (state.teacherSession && state.teacherSession.sessionToken) {
         state.teacherSession = {
           ...state.teacherSession,
           teacherId: nextTeacher.teacherId || state.teacherSession.teacherId,
@@ -1020,13 +1024,13 @@ import QRCode from "qrcode";
 
   async function saveCloudConfig(config, explicitSession = null) {
     const sess = explicitSession || getTeacherSession();
-    const pwd = (sess && sess.password) || getTeacherPassword();
+    const pwd = (sess && sess.sessionToken) || getTeacherCredential();
     if (!pwd) {
       return { status: "unauthorized", message: "教師驗證已逾時，請重新登入" };
     }
     const payload = {
       action: "save_config",
-      password: pwd,
+      sessionToken: pwd,
       config
     };
     if (sess && sess.teacherId) payload.teacherId = sess.teacherId;
@@ -1692,7 +1696,7 @@ import QRCode from "qrcode";
     if (state.dispatchSaving) return;
     const { saveBtn, announcementEl, targetIslandEl, linkTitleEl, linkUrlEl } = getDispatchElements();
     const sess = getTeacherSession();
-    if (!sess || !sess.password) {
+    if (!sess || !sess.sessionToken) {
       setDispatchStatus("⚠️ 教師驗證已逾時，請重新登入", "err", true);
       return;
     }
@@ -1758,6 +1762,45 @@ import QRCode from "qrcode";
     }
   }
 
+  async function publishTheme(form) {
+    const session = getTeacherSession();
+    const status = form.querySelector("[role=status]");
+    if (!session?.sessionToken || !session.teacherId) {
+      status.textContent = "請重新登入教師帳號後再發布。";
+      return;
+    }
+    const select = form.querySelector("select");
+    const button = form.querySelector("button");
+    if (button.disabled) return;
+    const artTheme = select.value;
+    button.disabled = select.disabled = true;
+    status.textContent = "正在儲存外觀…";
+    try {
+      // 只更新外觀，保留雲端公告、任務與解鎖狀態。
+      const res = await saveCloudConfig({ artTheme }, session);
+      if (getTeacherSession()?.sessionToken !== session.sessionToken) return;
+      if (res?.status !== "ok" || res.config?.artTheme !== artTheme) {
+        status.textContent = res?.status === "unauthorized"
+          ? "驗證已逾時，請重新登入。"
+          : "未能確認外觀已儲存，請檢查 GAS 是否已更新。";
+        return;
+      }
+      state.data.config = createDraftFromConfig(res.config);
+      if (session.teacherId === window.Store.getTeacherId()) {
+        window.Store.saveCachedConfig(session.teacherId, res.config);
+        window.CloudConfig.set(res.config);
+        document.dispatchEvent(new CustomEvent("ii:theme-saved", {
+          detail: { teacherId: session.teacherId, artTheme }
+        }));
+      }
+      status.textContent = "已發布。學生下次載入地圖時套用，進行中的測驗不受影響。";
+    } catch {
+      status.textContent = "無法確認儲存結果，請重新整理教師資料後確認。";
+    } finally {
+      button.disabled = select.disabled = false;
+    }
+  }
+
   function renderDispatchTab(body) {
     if (!state.dispatchDraft) {
       const fallbackCfg = state.data.config
@@ -1769,6 +1812,22 @@ import QRCode from "qrcode";
     const islands = Array.isArray(window.ISLANDS) ? window.ISLANDS : [];
 
     body.innerHTML = `
+      <section class="tc-panel tc-dispatch-panel">
+        <div class="tc-panel-head"><h3>🎨 系統外觀</h3></div>
+        <form id="tcThemeForm" class="tc-dispatch-form">
+          <label class="tc-df-field">
+            <span>我的學生使用的地圖與介面</span>
+            <select id="tcArtTheme" name="artTheme">
+              <option value="classic">經典版（原版美術）</option>
+              <option value="dream"${state.data.config?.artTheme === "dream" ? " selected" : ""}>夢幻版（新版美術）</option>
+            </select>
+          </label>
+          <div class="tc-df-actions">
+            <button type="submit" class="btn-primary tc-df-save-btn">發布外觀</button>
+          </div>
+          <p role="status" class="tc-df-status">重新載入網頁後生效。保留成績、角色、裝備與獎勵。</p>
+        </form>
+      </section>
       <section class="tc-panel tc-dispatch-panel">
         <div class="tc-panel-head">
           <h3>📢 雲端動態公告與任務派發設定</h3>
@@ -2088,7 +2147,7 @@ import QRCode from "qrcode";
       entry.totalScore = Math.max(entry.totalScore, Number(s.totalScore) || 0);
       entry.crownCount = Math.max(entry.crownCount, Number(s.crownCount) || 0);
       entry.updatedAt = String(s.updatedAt || entry.updatedAt || "");
-      entry.pinCode = String(s.pinCode || "").trim();
+      entry.pinCode = s.hasPin ? "已設定" : "";
       entry.avatar = (s.avatar && typeof s.avatar === "object") ? s.avatar : entry.avatar;
       if (s.progress !== undefined && s.progress !== null && s.progress !== "") {
         entry.rawProgressList.push(s.progress);
@@ -2247,8 +2306,7 @@ import QRCode from "qrcode";
               const revealed = state.revealedPins.has(row.studentKey);
               const pinCell = row.pinCode
                 ? `<div class="tc-pin-cell">
-                    <code class="tc-pin-val">${revealed ? esc(row.pinCode) : "••••"}</code>
-                    <button type="button" class="tc-mini-btn tc-pin-eye-btn" data-skey="${esc(row.studentKey)}" title="${revealed ? "隱藏驗證碼" : "查看驗證碼"}">${revealed ? "🙈" : "👁️"}</button>
+                    <span class="tc-pin-val">已設定</span>
                     <button type="button" class="tc-mini-btn warn tc-pin-reset-btn" data-skey="${esc(row.studentKey)}" data-cls="${esc(row.className)}" data-seat="${esc(row.seat)}" data-grade="${esc(row.grade)}" data-name="${esc(row.name)}">重設驗證碼</button>
                   </div>`
                 : `<span class="tc-pill-muted">尚未設定</span>`;
@@ -2661,10 +2719,10 @@ import QRCode from "qrcode";
     const url = getGasUrl();
     if (!url) throw new Error("尚未設定 GAS_LEADERBOARD_URL");
     const sess = getTeacherSession();
-    if (!sess || !sess.password) throw new Error("教師驗證已逾時，請重新登入");
+    if (!sess || !sess.sessionToken) throw new Error("教師驗證已逾時，請重新登入");
     const authPayload = {
       action: actionName,
-      password: sess.password
+      sessionToken: sess.sessionToken
     };
     if (sess.teacherId) authPayload.teacherId = sess.teacherId;
     if (sess.account) authPayload.account = sess.account;
@@ -3118,7 +3176,7 @@ import QRCode from "qrcode";
     }
 
     const teacherSession = getTeacherSession();
-    if (!teacherSession || !teacherSession.password) {
+    if (!teacherSession || !teacherSession.sessionToken) {
       clearTeacherSession();
       state.rosterStatus = {
         text: "❌ 寫入雲端失敗（資料未寫入雲端）：教師驗證已逾時或憑證遺失，請重新登入後再試。",
@@ -3149,7 +3207,7 @@ import QRCode from "qrcode";
         action: "save_roster",
         teacherId: String(teacherSession.teacherId || "").trim(),
         account: String(teacherSession.account || "").trim(),
-        password: String(teacherSession.password || "").trim(),
+        sessionToken: String(teacherSession.sessionToken || "").trim(),
         mode: normalizedMode,
         rosterList
       });
@@ -3271,7 +3329,7 @@ import QRCode from "qrcode";
     authWrap.classList.add("hidden", "pointer-events-none");
     authWrap.hidden = true;
     const sess = getTeacherSession();
-    if (sess && sess.password) {
+    if (sess && sess.sessionToken) {
       hideStudentLoginModal();
     }
     notifyCockpitToggle();
@@ -3310,6 +3368,7 @@ import QRCode from "qrcode";
       window.CloudConfig.setLocalCitadelOverride(nextFlag);
     }
     const baseCfg = {
+      artTheme: state.data.config?.artTheme ?? cloudCur.artTheme,
       announcement: String((state.data.config && state.data.config.announcement) ?? cloudCur.announcement ?? ""),
       targetIsland: String((state.data.config && state.data.config.targetIsland) ?? cloudCur.targetIsland ?? ""),
       taskLinkTitle: String((state.data.config && state.data.config.taskLinkTitle) ?? cloudCur.taskLinkTitle ?? ""),
@@ -3337,9 +3396,9 @@ import QRCode from "qrcode";
     );
 
     const sess = getTeacherSession();
-    if (sess && sess.password) {
+    if (sess && sess.sessionToken) {
       try {
-        const res = await saveCloudConfig(baseCfg, sess);
+        const res = await saveCloudConfig({ unlockCitadel: baseCfg.unlockCitadel }, sess);
         if (res && res.status === "ok") {
           setGlobalStatus(
             nextFlag
@@ -3388,7 +3447,7 @@ import QRCode from "qrcode";
       state.activeStage = null;
     }
     const sess = getTeacherSession();
-    if (sess && sess.password) {
+    if (sess && sess.sessionToken) {
       hideStudentLoginModal();
     }
     notifyCockpitToggle();
@@ -3432,7 +3491,7 @@ import QRCode from "qrcode";
   let isOpeningTeacherCockpit = false;
   async function openTeacherCockpit() {
     const sess = getTeacherSession();
-    if (sess && sess.password) {
+    if (sess && sess.sessionToken) {
       if (isOpeningTeacherCockpit) return;
       isOpeningTeacherCockpit = true;
       if (backToCockpitBtn) backToCockpitBtn.disabled = true;
@@ -3442,9 +3501,9 @@ import QRCode from "qrcode";
         setGlobalStatus("⏳ 正在同步最新雲端班級數據…", "");
       }
       try {
-        const res = await fetchTeacherDashboard(sess.password, sess);
+        const res = await fetchTeacherDashboard(sess.sessionToken, sess);
         if (res && res.status === "ok") {
-          setTeacherSession(res.teacher || sess, sess.password, sess.account);
+          setTeacherSession(res.teacher || sess, sess.sessionToken, sess.account);
           applyDashboardData(res);
           showCockpitWorkspace();
           setGlobalStatus("");
@@ -3478,7 +3537,7 @@ import QRCode from "qrcode";
   async function handleRefreshClick() {
     const btn = cockpitWrap.querySelector("#tcRefreshBtn");
     const sess = getTeacherSession();
-    if (!sess || !sess.password) {
+    if (!sess || !sess.sessionToken) {
       setGlobalStatus("⚠️ 教師驗證已逾時，請重新登入", "err");
       openAuthModal("教師驗證已逾時，請重新登入");
       return;
@@ -3489,9 +3548,9 @@ import QRCode from "qrcode";
       btn.textContent = "⏳ 同步中…";
     }
     try {
-      const res = await fetchTeacherDashboard(sess.password, sess);
+      const res = await fetchTeacherDashboard(sess.sessionToken, sess);
       if (res && res.status === "ok") {
-        setTeacherSession(res.teacher || sess, sess.password, sess.account);
+        setTeacherSession(res.teacher || sess, sess.sessionToken, sess.account);
         applyDashboardData(res);
         renderMainBody();
         setGlobalStatus("✅ 已同步雲端最新班級與設定資料", "ok");
@@ -3514,6 +3573,8 @@ import QRCode from "qrcode";
   }
 
   function handleTeacherLogout() {
+    const session = getTeacherSession();
+    if (session) void postGasAction({ action: "teacher_logout", teacherId: session.teacherId, sessionToken: session.sessionToken }).catch(() => {});
     clearTeacherSession();
     state.data = { roster: [], students: [], wrongLogs: [], config: null };
     state.selectedClass = "";
@@ -3635,7 +3696,8 @@ import QRCode from "qrcode";
       ]);
       if (res && res.status === "ok") {
         // 第一時間寫入統一憑證物件（含 4 小時有效期與相容舊版密碼變數）
-        setTeacherSession(res.teacher || { account }, pwd, account);
+        setTeacherSession(res.teacher || { account }, res.session?.sessionToken, account);
+        if (pwdInput) pwdInput.value = "";
         const preserveDraft = state.pendingReauthOnly;
         state.pendingReauthOnly = false;
         if (!preserveDraft) {
@@ -3721,7 +3783,9 @@ import QRCode from "qrcode";
       const res = await registerTeacherApi({ schoolName, teacherName, account, password });
       if (res && res.status === "ok" && res.teacher) {
         // 第一時間寫入統一憑證物件（含 4 小時有效期與相容舊版密碼變數）
-        setTeacherSession({ schoolName, teacherName, account, ...res.teacher }, password, account);
+        setTeacherSession({ schoolName, teacherName, account, ...res.teacher }, res.session?.sessionToken, account);
+        if (pwdEl) pwdEl.value = "";
+        if (pwd2El) pwd2El.value = "";
         closeAuthModal();
         applyDashboardData(res);
         showCockpitWorkspace();
@@ -3867,7 +3931,7 @@ import QRCode from "qrcode";
           const hit = state.data.students.find((s) => s.studentKey === skey || (`${parseStudentGradeFromCls(s.grade, s.className)}_${s.className}_${s.seat}` === skey));
           if (hit) {
             if (!hit.avatar || typeof hit.avatar !== "object") hit.avatar = {};
-            hit.avatar.presetLocked = false;
+            hit.avatar.reselectAllowed = true;
           }
           renderMainBody();
           setGlobalStatus(`✅ 已為 ${whoLabel} 解鎖基礎造型`, "ok");
@@ -3912,11 +3976,11 @@ import QRCode from "qrcode";
           state.revealedPins.delete(skey);
 
           const sess = getTeacherSession();
-          if (sess && sess.password) {
+          if (sess && sess.sessionToken) {
             try {
-              const refreshed = await fetchTeacherDashboard(sess.password, sess);
+              const refreshed = await fetchTeacherDashboard(sess.sessionToken, sess);
               if (refreshed && refreshed.status === "ok") {
-                setTeacherSession(refreshed.teacher || sess, sess.password, sess.account);
+                setTeacherSession(refreshed.teacher || sess, sess.sessionToken, sess.account);
                 applyDashboardData(refreshed);
               }
             } catch {
@@ -3985,6 +4049,11 @@ import QRCode from "qrcode";
   });
 
   cockpitWrap.addEventListener("submit", (e) => {
+    if (e.target?.id === "tcThemeForm") {
+      e.preventDefault();
+      void publishTheme(e.target);
+      return;
+    }
     if (e.target && e.target.id === "tcDispatchForm") {
       e.preventDefault();
       handleDispatchPublish();

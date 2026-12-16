@@ -1,0 +1,26 @@
+const {system} = require('./student-records.cjs');
+const assert = require('node:assert/strict');
+(async()=>{
+ const sim=system(), p=sim.load('?t=A');await p.login();
+ const row=sim.ss.getSheetByName('Leaderboard').rows[1];
+ assert.ok(row[8].startsWith('pin-sha256:'));assert.ok(!row[8].includes('mock'));
+ assert.ok(sim.gas.verifyStudentPin_('mock',row[8]));assert.ok(!sim.gas.verifyStudentPin_('wrong',row[8]));
+ row[8]='mock';p.S.logout();await p.login();assert.ok(row[8].startsWith('pin-sha256:'));
+ const teacher={teacherId:'A',schoolName:'School',teacherName:'Teacher',account:'teacher',passwordHash:sim.gas.hashPassword_('teacher-secret')};
+ sim.gas.authenticateTeacher_=sim.realAuthenticateTeacher;
+ sim.gas.findTeacherByAccount_=(_,account)=>account==='teacher'?teacher:null;
+ sim.gas.findTeacherById_=(_,id)=>id==='A'?teacher:null;
+ sim.gas.openTeacherSpreadsheet_=()=>sim.ss;
+ assert.equal(sim.gas.authenticateTeacher_({account:'teacher',password:'teacher-secret'},true).ok,true);
+ assert.equal(sim.gas.authenticateTeacher_({account:'teacher',password:'wrong'},true).ok,false);
+ assert.equal(sim.gas.authenticateTeacher_({account:'teacher',password:'teacher-secret'}).ok,false);
+ assert.equal(sim.gas.authenticateTeacher_({password:'info2026',allowPassword:true}).ok,false);
+ const session=sim.gas.issueTeacherSession_(teacher);
+ const stored=sim.ss.getSheetByName('TeacherSessions').rows[1];
+ assert.notEqual(stored[0],session.sessionToken);
+ assert.equal(sim.gas.authenticateTeacherSession_({sessionToken:session.sessionToken,teacherId:'A'}).ok,true);
+ assert.equal(sim.gas.authenticateTeacherSession_({sessionToken:session.sessionToken,teacherId:'B'}).ok,false);
+ stored[2]=Date.now()-1;
+ assert.equal(sim.gas.authenticateTeacherSession_({sessionToken:session.sessionToken,teacherId:'A'}).ok,false);
+ console.log('PASS salted student PIN, legacy upgrade, hashed teacher token, teacher binding and expiry');
+})().catch(e=>{console.error(e);process.exitCode=1});

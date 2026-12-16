@@ -56,7 +56,7 @@
   function lessonHtml(info) {
     const { isl, s, uc } = info, L = uc.lesson || {};
     const stdText = (L.standards || []).map(code => {
-      const st = isl.standards.find(x => x.code === code);
+      const st = window.CURRICULUM_STANDARDS?.[code] || isl.standards.find(x => x.code === code);
       return `<tr><td class="p-code">${esc(code)}</td><td>${esc(st ? st.text : "")}</td></tr>`;
     }).join("");
     const total = (L.flow || []).reduce((a, f) => a + (f.min || 0), 0);

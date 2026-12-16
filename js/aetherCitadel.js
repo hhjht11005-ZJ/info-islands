@@ -64,7 +64,7 @@
         const raw = sessionStorage.getItem(key);
         if (!raw) continue;
         const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== "object" || !parsed.password) continue;
+        if (!parsed || typeof parsed !== "object" || !parsed.sessionToken) continue;
         const exp = Number(parsed.expiresAt);
         if (Number.isFinite(exp) && exp > 0 && Date.now() > exp) continue;
         return true;
@@ -522,6 +522,7 @@
     }
   }
 
+  document.addEventListener("ii:logout", close);
   window.AetherCitadel = {
     open,
     close,

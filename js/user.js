@@ -46,10 +46,10 @@
           <div class="row3">
             <label><span class="lbl-ico">🏫 年級</span><select name="grade" required><option value="">選擇</option>${opt(7, 9, v => ["", "", "", "", "", "", "", "七年級", "八年級", "九年級"][v])}</select></label>
             <label><span class="lbl-ico">🚩 班級</span><select name="room" id="loginRoomSelect" required><option value="">選擇</option>${opt(1, 30, v => v + " 班")}</select></label>
-            <label><span class="lbl-ico">🪑 座號</span><select name="seat" id="loginSeatSelect" required><option value="">選擇</option>${opt(1, 50, v => v + " 號")}</select></label>
+            <label><span class="lbl-ico">🪑 座號</span><select name="seat" id="loginSeatSelect" required><option value="">選擇</option>${opt(1, 60, v => v + " 號")}</select></label>
           </div>
           <div class="row2-passport">
-            <label><span class="lbl-ico">🧭 探險者姓名</span><input name="name" type="text" maxlength="10" autocomplete="off" placeholder="請輸入真實姓名" required /></label>
+            <label><span class="lbl-ico">🧭 探險者姓名</span><input name="name" type="text" maxlength="20" autocomplete="off" placeholder="請輸入真實姓名" required /></label>
             <label><span class="lbl-ico">🔑 驗證碼</span>
               <div class="pin-input-wrap">
                 <input name="pinCode" id="loginPinInput" type="password" inputMode="text" maxlength="6" autocomplete="off" placeholder="請輸入 4~6 碼個人驗證碼" required />
@@ -68,7 +68,7 @@
           </div>
           <p class="err" id="loginErr" role="alert"></p>
           <button class="btn-primary btn-boarding" id="loginBtn" type="submit">🎒 領取裝備，即刻登島！</button>
-          <p class="privacy">🔒 只收集「班級、座號、姓名」，僅供老師統計學習成績使用。</p>
+          <p class="privacy">🔒 系統保存姓名、班級、座號、驗證碼雜湊、學習紀錄與角色資料。教師可管理紀錄，公開榜單顯示教師代碼、班級、座號與遮罩姓名。</p>
           <div class="login-footer-row">
             <p class="mode" id="loginMode"></p>
             <button type="button" id="loginTeacherEntryBtn" class="login-teacher-link">🧑🏫 教師入口</button>
@@ -222,6 +222,8 @@
     renderTeacherConnectionUI();
   });
   document.addEventListener("ii:teacher-changed", () => {
+    renderChip();
+    if (!Store.profile) show();
     renderTeacherConnectionUI();
   });
 
@@ -337,8 +339,8 @@
       err.textContent = "請選擇年級、班級與座號";
       return;
     }
-    if (v.name.length < 2 || !/^[\u4e00-\u9fa5A-Za-z·\s]{2,10}$/.test(v.name)) {
-      err.textContent = "請輸入 2–10 字的姓名（中文或英文）";
+    if (v.name.length < 1 || v.name.length > 20 || /[<>\x00-\x1f]/.test(v.name)) {
+      err.textContent = "請輸入 1–20 字的真實姓名";
       return;
     }
     if (v.pinCode.length < 4 || v.pinCode.length > 6) {
@@ -504,7 +506,7 @@
     const miniSvg = (AV && typeof AV.renderMiniAvatar === "function" && typeof AV.getState === "function")
       ? `<span class="user-chip-avatar" aria-hidden="true">${AV.renderMiniAvatar(AV.getState(), { label: p.name })}</span>`
       : `👤`;
-    chip.innerHTML = `<span class="who" id="userChipProfile" title="點擊開啟角色更衣室與學習成果">${miniSvg} <span class="who-txt"><b>${p.name}</b> <small>${p.cls[0] === "7" ? "七" : p.cls[0] === "8" ? "八" : "九"}年${+p.cls.slice(1)}班 ${p.seat}號</small></span></span>
+    chip.innerHTML = `<span class="who" id="userChipProfile" title="點擊開啟角色更衣室與學習成果">${miniSvg} <span class="who-txt"><b>${esc(p.name)}</b> <small>${p.cls[0] === "7" ? "七" : p.cls[0] === "8" ? "八" : "九"}年${+p.cls.slice(1)}班 ${p.seat}號</small></span></span>
       ${pend ? `<span class="pend" title="有 ${pend} 筆成績尚未同步,稍後會自動補送">⏳${pend}</span>` : ""}
       <button class="link" id="logoutBtn">登出</button>`;
     const profileEl = $("#userChipProfile", chip);
@@ -542,7 +544,7 @@
         const raw = sessionStorage.getItem(key);
         if (!raw) continue;
         const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== "object" || !parsed.password) continue;
+        if (!parsed || typeof parsed !== "object" || !parsed.sessionToken) continue;
         const exp = Number(parsed.expiresAt);
         if (Number.isFinite(exp) && exp > 0 && Date.now() > exp) continue;
         return true;

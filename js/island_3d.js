@@ -1,8 +1,14 @@
+import { dream } from './theme.js';
+import { createNightSea } from "./nightSea.js";
+import { dressGuardian, restPose, prepareResident, updateBuddy } from "./islandResidents.js";
+import { buildIslandLandscape } from "./islandLandscapes.js";
+import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
+
 /**
  * 資訊課程島 — 3D 動森玩具箱風格地圖場景 (Three.js r128)
  * ---------------------------------------------------------------
  * 功能包含：
- * 1. 正交相機 (OrthographicCamera) 俯視 45 度動森玩具箱視角 + OrbitControls
+ * 1. 響應式透視相機 (PerspectiveCamera) 動森玩具箱視角 + OrbitControls
  * 2. 熱帶淺藍海洋 (Turquoise) 正弦波上下微動態水面 + 白天白色微波
  * 3. 環狀排列 7 座 Low-poly 圓角幾何小島（對應 data/islands.js）+ 海島碼頭
  * 4. 中央未解鎖「迷霧神秘礁岩」（含環繞動態迷霧團）
@@ -41,6 +47,7 @@
    * 樣式注入與 DOM 容器建置
    * ============================================================ */
   const styleEl = document.createElement("style");
+  styleEl.id = "island3dStyles";
   styleEl.textContent = `
     #viewMap .map-wrap {
       position: fixed;
@@ -190,11 +197,50 @@
   }
 
   /* ============================================================
-   * 1. 場景、正交相機 (俯視 45 度動森玩具箱視角)、渲染器與控制器
+   * 1. 場景、透視相機、渲染器與控制器
    * ============================================================ */
   const scene = new THREE.Scene();
 
-  const THEME = {
+  const THEME = dream ? ({
+    day: {
+      fogColor: new THREE.Color(0x85c4dc),
+      waterColor: new THREE.Color(0xffffff),      // 白天保留原始海水頂點色
+      waterEmissive: new THREE.Color(0x01233b),
+      deepSeaColor: new THREE.Color(0x0369a1),
+      ambientColor: new THREE.Color(0xa0c4ff),
+      ambientIntensity: 0.0,                      // 白天改由 HemisphereLight 提供柔和天地環境光，避免死白死光
+      hemiSky: new THREE.Color(0xb8dfff),
+      hemiGround: new THREE.Color(0xb9c7cd),
+      hemiIntensity: 0.69,
+      dirColor: new THREE.Color(0xfff3df),
+      dirIntensity: 0.84,
+      dirPos: new THREE.Vector3(-61, 82, 45),
+      rippleOpacity: 0.41,
+      foamOpacity: 0.72,
+      dockLightIntensity: 0,
+      bulbOpacity: 0.25,
+      fireflyOpacity: 0
+    },
+    night: {
+      fogColor: new THREE.Color(0x102b56),
+      waterColor: new THREE.Color(0x12304a),      // 夜晚深海藍綠乘色
+      waterEmissive: new THREE.Color(0x031122),
+      deepSeaColor: new THREE.Color(0x020b18),
+      ambientColor: new THREE.Color(0x1e386b),
+      ambientIntensity: 0.24,
+      hemiSky: new THREE.Color(0x84a8d8),
+      hemiGround: new THREE.Color(0x263956),
+      hemiIntensity: 0.44,
+      dirColor: new THREE.Color(0xb2ceff),        // 夜晚：清澈銀藍月光（保留建築與角色輪廓並凸顯暖光對比）
+      dirIntensity: 0.44,
+      dirPos: new THREE.Vector3(-42, 74, -36),
+      rippleOpacity: 0.17,
+      foamOpacity: 0.3,
+      dockLightIntensity: 2.03,                   // 海島碼頭橘黃點光源
+      bulbOpacity: 1.0,
+      fireflyOpacity: 0.95                        // 漂浮螢火蟲微粒
+    }
+  }) : ({
     day: {
       skyBg: new THREE.Color(0x0284c7),
       fogColor: new THREE.Color(0x0369a1),
@@ -235,13 +281,18 @@
       bulbOpacity: 1.0,
       fireflyOpacity: 0.95                        // 漂浮螢火蟲微粒
     }
-  };
+  });
 
   let isNight = false;
   let nightBlend = 0;
-  let oceanEnv = null; // 四層大環境生態模組（js/oceanEnvironment.js），於島群建置完成後初始化
-  scene.background = THEME.day.skyBg.clone();
-  scene.fog = new THREE.FogExp2(THEME.day.fogColor.getHex(), 0.0042);
+  let oceanEnv = null;
+  if (dream) {   // 四層大環境生態模組（js/oceanEnvironment.js），於島群建置完成後初始化
+    scene.background = THEME.day.fogColor.clone();
+    scene.fog = new THREE.Fog(THEME.day.fogColor.getHex(), 110, 325);
+  } else {   // 四層大環境生態模組（js/oceanEnvironment.js），於島群建置完成後初始化
+    scene.background = THEME.day.skyBg.clone();
+    scene.fog = new THREE.FogExp2(THEME.day.fogColor.getHex(), 0.0042);
+  }
 
   // 程式生成柔和徑向漸層光暈貼圖（零 PointLight 模擬草地／木棧道／水面受光光斑）
   function createRadialGlowTexture(size = 128) {
@@ -345,15 +396,27 @@
   const initAspect = initWidth / initHeight;
 
   const camera = new THREE.PerspectiveCamera(40, initAspect, 0.2, 1200);
-  const defaultCamPos = new THREE.Vector3(0, 68, 76);
-  const defaultCamTarget = new THREE.Vector3(0, 3.5, 0);
+  const defaultCamPos = dream ? (new THREE.Vector3()) : (new THREE.Vector3(0, 68, 76));
+  const defaultCamTarget = dream ? (new THREE.Vector3(0, 4, 0)) : (new THREE.Vector3(0, 3.5, 0));
 
-  // 俯視 45 度角飽滿緊緻 Diorama 微縮視角（一步到位直接套用最終座標與焦點）
+  // 平面寬度至少容納七座島、橋梁與兩側留白。上方保留導覽列的空間。
+  function fitPanorama(aspect, height) {
+    const distance = Math.max(height < 480 ? 207 : 174, 187 / aspect);
+    defaultCamPos.set(0, 0.76, 0.65).setLength(distance).add(defaultCamTarget);
+  }
+  if (dream) {
+    fitPanorama(initAspect, initHeight);
+  }
   camera.position.copy(defaultCamPos);
   camera.lookAt(defaultCamTarget);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setSize(initWidth, initHeight);
+  if (dream) {
+    // 畫布尺寸由 CSS 即時跟隨視窗，避免 resize 事件前沿用舊的行內寬高。
+    renderer.setSize(initWidth, initHeight, false);
+  } else {
+    renderer.setSize(initWidth, initHeight);
+  }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -368,43 +431,52 @@
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.screenSpacePanning = true;
-  controls.minDistance = 22; // 允許滾輪推進放大檢視微細節
-  controls.maxDistance = 180;
+  controls.minDistance = 22;
+  if (dream) {   // 允許滾輪推進放大檢視微細節
+    controls.maxDistance = Math.max(200, defaultCamPos.distanceTo(defaultCamTarget) * 1.1);
+  } else {   // 允許滾輪推進放大檢視微細節
+    controls.maxDistance = 180;
+  }
   controls.minPolarAngle = 0.15;
   controls.maxPolarAngle = Math.PI / 2.1; // 避免視角沈入海底
   controls.update();
 
   /* ============================================================
-   * 燈光系統（白天暖米黃平行光 #fff5db 強度 0.75 + 半球環境光 0xa0c4ff / 0xd7ccc8）
+   * 暖色斜陽與冷色天空補光，陰影涵蓋七座島的外緣
    * ============================================================ */
   const ambientLight = new THREE.AmbientLight(THEME.day.ambientColor, THEME.day.ambientIntensity);
   scene.add(ambientLight);
 
-  const hemiLight = new THREE.HemisphereLight(0xa0c4ff, 0xd7ccc8, 0.5);
+  const hemiLight = dream ? (new THREE.HemisphereLight(THEME.day.hemiSky, THEME.day.hemiGround, THEME.day.hemiIntensity)) : (new THREE.HemisphereLight(0xa0c4ff, 0xd7ccc8, 0.5));
   hemiLight.position.set(0, 80, 0);
   scene.add(hemiLight);
 
-  const mainDirLight = new THREE.DirectionalLight(0xfff5db, 0.75);
+  const mainDirLight = dream ? (new THREE.DirectionalLight(THEME.day.dirColor, THEME.day.dirIntensity)) : (new THREE.DirectionalLight(0xfff5db, 0.75));
   mainDirLight.position.copy(THEME.day.dirPos);
   mainDirLight.castShadow = true;
   mainDirLight.shadow.mapSize.width = 2048;
   mainDirLight.shadow.mapSize.height = 2048;
-  const shadowCamSize = 52; // 校正陰影相機範圍以配合收緊群島，陰影解析度大幅提升
+  const shadowCamSize = dream ? (65) : (52);
   mainDirLight.shadow.camera.left = -shadowCamSize;
   mainDirLight.shadow.camera.right = shadowCamSize;
   mainDirLight.shadow.camera.top = shadowCamSize;
   mainDirLight.shadow.camera.bottom = -shadowCamSize;
   mainDirLight.shadow.camera.near = 10;
   mainDirLight.shadow.camera.far = 240;
-  mainDirLight.shadow.bias = -0.0005; // 避免陰影刺 (Shadow Acne)
-  mainDirLight.shadow.normalBias = 0.02;
+  if (dream) {
+    mainDirLight.shadow.bias = -0.00023; // 避免陰影刺 (Shadow Acne)
+    mainDirLight.shadow.normalBias = 0.045;
+  } else {
+    mainDirLight.shadow.bias = -0.0005; // 避免陰影刺 (Shadow Acne)
+    mainDirLight.shadow.normalBias = 0.02;
+  }
   scene.add(mainDirLight);
 
   /* ============================================================
-   * 2. 水面設計：沉穩柔和的藍綠漸層 (#3498db -> #16a085) + roughness 0.9 消除刺眼反光
+   * 2. 主海面由島間水道的孔雀藍，過渡至外海的深藍色
    * ============================================================ */
-  // 深海襯底層（配合擴大群島擴充為 420x420）
-  const deepSeaGeo = new THREE.PlaneGeometry(420, 420);
+  // 深海襯底層延伸到全景遠端
+  const deepSeaGeo = dream ? (new THREE.PlaneGeometry(1440, 1440)) : (new THREE.PlaneGeometry(420, 420));
   deepSeaGeo.rotateX(-Math.PI / 2);
   const deepSeaMat = new THREE.MeshBasicMaterial({ color: THEME.day.deepSeaColor.clone() });
   const deepSeaMesh = new THREE.Mesh(deepSeaGeo, deepSeaMat);
@@ -417,28 +489,53 @@
   oceanGeo.rotateX(-Math.PI / 2);
 
   const oceanPosAttr = oceanGeo.attributes.position;
+  if (dream) {
+    // 拉遠全景時保持地平線連續，只延伸網格最外列，島嶼附近仍保有原本的波浪密度。
+    for (let i = 0; i < oceanPosAttr.count; i++) {
+      const x = oceanPosAttr.getX(i), z = oceanPosAttr.getZ(i);
+      if (Math.abs(x) === 180) oceanPosAttr.setX(i, x * 4);
+      if (Math.abs(z) === 180) oceanPosAttr.setZ(i, z * 4);
+    }
+  }
   const oceanBaseVertices = new Float32Array(oceanPosAttr.array.length);
   oceanBaseVertices.set(oceanPosAttr.array);
 
-  const waterTopCol = new THREE.Color("#0284c7");
-  const waterBotCol = new THREE.Color("#0369a1");
+  const waterTopCol = dream ? (new THREE.Color("#40aabd").convertSRGBToLinear()) : (new THREE.Color("#0284c7"));
+  const waterBotCol = dream ? (new THREE.Color("#2172a7").convertSRGBToLinear()) : (new THREE.Color("#0369a1"));
   const tempWaterCol = new THREE.Color();
   const oceanColors = new Float32Array(oceanPosAttr.count * 3);
   for (let i = 0; i < oceanPosAttr.count; i++) {
     const vx = oceanPosAttr.getX(i);
     const vz = oceanPosAttr.getZ(i);
+    const depth = dream ? (Math.hypot(vx, vz) + 10 * Math.sin(0.14 * vx + 0.06 * vz) + 5 * Math.cos(vz * 0.2)) : undefined;
     // 結合徑向與前後景斜向漸層，配合大水域比例
-    const radialT = Math.min(1, Math.hypot(vx, vz) / 108);
-    const diagT = Math.min(1, Math.max(0, (vz + 140) / 280));
-    const mixT = Math.min(1, Math.max(0, radialT * 0.62 + diagT * 0.38));
-    tempWaterCol.copy(waterTopCol).lerp(waterBotCol, mixT);
+    const radialT = !dream ? (Math.min(1, Math.hypot(vx, vz) / 108)) : undefined;
+    const diagT = !dream ? (Math.min(1, Math.max(0, (vz + 140) / 280))) : undefined;
+    const mixT = dream ? (THREE.MathUtils.smoothstep(depth, 15, 105)) : (Math.min(1, Math.max(0, radialT * 0.62 + diagT * 0.38)));
+    const caustics = dream ? (0.96 + 0.055 * Math.sin(vx * 0.8 + vz) + 0.045 * Math.cos(vz * 0.42 - vx * 0.58)) : undefined;
+    if (dream) {
+      tempWaterCol.copy(waterTopCol).lerp(waterBotCol, mixT).multiplyScalar(caustics);
+    }
+    if (!dream) {
+      tempWaterCol.copy(waterTopCol).lerp(waterBotCol, mixT);
+    }
     oceanColors[i * 3] = tempWaterCol.r;
     oceanColors[i * 3 + 1] = tempWaterCol.g;
     oceanColors[i * 3 + 2] = tempWaterCol.b;
   }
   oceanGeo.setAttribute("color", new THREE.BufferAttribute(oceanColors, 3));
 
-  const oceanMat = new THREE.MeshStandardMaterial({
+  const oceanMat = dream ? (new THREE.MeshStandardMaterial({
+    color: THEME.day.waterColor.clone(),
+    emissive: THEME.day.waterEmissive.clone(),
+    emissiveIntensity: 0.08,
+    roughness: 0.78,
+    metalness: 0.0,
+    vertexColors: true,
+    flatShading: true,
+    transparent: true,
+    opacity: 0.95
+  })) : (new THREE.MeshStandardMaterial({
     color: THEME.day.waterColor.clone(),
     emissive: THEME.day.waterEmissive.clone(),
     emissiveIntensity: 0.08,
@@ -448,43 +545,61 @@
     flatShading: true,
     transparent: true,
     opacity: 0.95
-  });
+  }));
 
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+  if (dream) {
+    oceanMesh.renderOrder = -1;
+  }
   oceanMesh.receiveShadow = true;
   scene.add(oceanMesh);
 
   // 海面白色微波條紋（白天明顯、夜晚柔和）
-  const oceanRipplesGroup = new THREE.Group();
-  const rippleMat = new THREE.MeshBasicMaterial({
+  const oceanRipplesGroup = !dream ? (new THREE.Group()) : undefined;
+
+  // 扁菱形反光共用一次繪製，隨潮水逐片閃爍。
+  const rippleMat = dream ? (new THREE.MeshBasicMaterial({
+    color: 0xf6ffff, transparent: true, opacity: THEME.day.rippleOpacity,
+    depthWrite: false, toneMapped: false
+  })) : (new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
     opacity: THEME.day.rippleOpacity,
     side: THREE.DoubleSide
-  });
-
-  const rippleItems = [];
-  for (let i = 0; i < 68; i++) {
-    const rAngle = (i / 68) * Math.PI * 2 + (i % 3) * 0.25;
-    const rDist = 11 + ((i * 17) % 44);
-    const len = 1.4 + (i % 4) * 0.55;
-    const ribGeo = new THREE.PlaneGeometry(len, 0.22, 4, 1);
-    ribGeo.rotateX(-Math.PI / 2);
-    const ribMesh = new THREE.Mesh(ribGeo, rippleMat);
-    const rx = Math.cos(rAngle) * rDist;
-    const rz = Math.sin(rAngle) * rDist;
-    ribMesh.position.set(rx, 0.16, rz);
-    ribMesh.rotation.y = -rAngle + Math.PI / 2;
-    oceanRipplesGroup.add(ribMesh);
-    rippleItems.push({
-      mesh: ribMesh,
-      baseX: rx,
-      baseZ: rz,
-      phase: i * 0.43,
-      speed: 1.4 + (i % 5) * 0.2
-    });
+  }));
+  const glints = dream ? (new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), rippleMat, 320)) : undefined;
+  const glint = dream ? (new THREE.Object3D()) : undefined;
+  if (dream) {
+    glints.renderOrder = 3;
+    scene.add(glints);
   }
-  scene.add(oceanRipplesGroup);
+  const rippleItems = dream ? (Array.from({ length: glints.count }, (_, i) => {
+    const angle = i * 2.4, radius = Math.sqrt((i * 71) % glints.count / glints.count) * 89;
+    return { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius, phase: i * 0.69 };
+  })) : ([]);
+  if (!dream) {
+    for (let i = 0; i < 68; i++) {
+      const rAngle = (i / 68) * Math.PI * 2 + (i % 3) * 0.25;
+      const rDist = 11 + ((i * 17) % 44);
+      const len = 1.4 + (i % 4) * 0.55;
+      const ribGeo = new THREE.PlaneGeometry(len, 0.22, 4, 1);
+      ribGeo.rotateX(-Math.PI / 2);
+      const ribMesh = new THREE.Mesh(ribGeo, rippleMat);
+      const rx = Math.cos(rAngle) * rDist;
+      const rz = Math.sin(rAngle) * rDist;
+      ribMesh.position.set(rx, 0.16, rz);
+      ribMesh.rotation.y = -rAngle + Math.PI / 2;
+      oceanRipplesGroup.add(ribMesh);
+      rippleItems.push({
+        mesh: ribMesh,
+        baseX: rx,
+        baseZ: rz,
+        phase: i * 0.43,
+        speed: 1.4 + (i % 5) * 0.2
+      });
+    }
+    scene.add(oceanRipplesGroup);
+  }
 
   /* ============================================================
    * 場景共用材質庫 (Shared Materials - 全域共用，避免未定義或作用域異常)
@@ -658,16 +773,25 @@
       x.font = "26px 'Noto Sans TC', sans-serif"; x.fillText(lines[2], w / 2, 160);
     }, 384, 200))
   };
+  if (dream) {
+
+    // 與地標頂點色共用 sRGB 色票，避免建築在日間比周圍景物偏白。
+    for (const material of Object.values(stageMat)) {
+      if (!material.isMeshStandardMaterial) continue;
+      material.color.convertSRGBToLinear();
+      material.emissive.convertSRGBToLinear();
+    }
+  }
 
   /* 三階段建築空間分區（島嶼局部座標，原點 = 島嶼中心；用於避開樹木、路燈）
    * rect = [xMin, xMax, zMin, zMax] */
-  const STAGE_ZONES = [
+  const STAGE_ZONES = !dream ? ([
     [-3.4, 3.4, -5.9, -1.1], // Stage 1 核心主建築
     [-7.4, -4.6, -1.5, 3.5], // Stage 2 左翼
     [4.6, 7.4, -1.5, 3.5],   // Stage 2 右翼
     [-3.6, 3.6, 4.3, 7.9]    // Stage 3 前庭
-  ];
-  const inStageZone = (x, z) => STAGE_ZONES.some(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
+  ]) : undefined;
+  const inStageZone = !dream ? ((x, z) => STAGE_ZONES.some(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1)) : undefined;
 
   /* ============================================================
    * 【精準地表高度常數 & 全域預宣告共用材質庫】（防呆宣告，嚴禁 ReferenceError）
@@ -826,10 +950,10 @@
     return geo;
   }
 
-  function drawLabelCanvas(ctx, emoji, title, subtitle, accentColor, isLocked = false, isDim = false) {
+  function drawLabelCanvas(ctx, emoji, title, subtitle, accentColor, isLocked, isDim, compact) {
     ctx.clearRect(0, 0, 512, 176);
-    // 高對比圓角白膠囊樣式（背景 rgba(255, 253, 245, 0.92)、邊框 2px solid #334155、字體 #0f172a 粗體加陰影）
-    const x = 22, y = 18, w = 468, h = 134, r = 67;
+    // 遠景只保留島名，特寫時展開進度。
+    const x = 22, y = compact ? 27 : 18, w = 468, h = compact ? 122 : 134, r = h / 2;
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(x + r, y);
@@ -842,17 +966,27 @@
     ctx.lineTo(x, y + r);
     ctx.quadraticCurveTo(x, y, x + r, y);
     ctx.closePath();
+    if (dream) {
 
-    ctx.fillStyle = isDim ? "rgba(203, 213, 225, 0.55)" : "rgba(255, 253, 245, 0.92)";
-    ctx.shadowColor = "rgba(15, 23, 42, 0.36)";
+      ctx.fillStyle = isDim ? "rgba(203, 213, 225, 0.55)" : "rgba(228, 242, 247, 0.88)";
+      ctx.shadowColor = "rgba(15, 23, 42, 0.23)";
+    } else {
+
+      ctx.fillStyle = isDim ? "rgba(203, 213, 225, 0.55)" : "rgba(255, 253, 245, 0.92)";
+      ctx.shadowColor = "rgba(15, 23, 42, 0.36)";
+    }
     ctx.shadowBlur = 16;
     ctx.shadowOffsetY = 6;
     ctx.fill();
 
-    // 2px solid #334155 邊框（2x Canvas 解析度對應 4px）
+    // 以島嶼主題色描邊
     ctx.shadowColor = "transparent";
     ctx.lineWidth = 4;
-    ctx.strokeStyle = isDim ? "rgba(100, 116, 139, 0.55)" : "#334155";
+    if (dream) {
+      ctx.strokeStyle = isDim ? "rgba(100, 116, 139, 0.55)" : accentColor || "#334155";
+    } else {
+      ctx.strokeStyle = isDim ? "rgba(100, 116, 139, 0.55)" : "#334155";
+    }
     ctx.stroke();
     ctx.restore();
 
@@ -865,7 +999,16 @@
     ctx.shadowColor = "rgba(15, 23, 42, 0.22)";
     ctx.shadowBlur = 4;
     ctx.shadowOffsetY = 2;
-    ctx.fillText(`${emoji} ${title}`, 256, 65, 434);
+    if (dream) {
+      if (compact) ctx.font = "900 56px 'Noto Sans TC', 'Microsoft JhengHei', sans-serif";
+      ctx.fillText(`${emoji} ${title}`, 256, compact ? 87 : 65, 422);
+      if (compact) {
+        ctx.restore();
+        return;
+      }
+    } else {
+      ctx.fillText(`${emoji} ${title}`, 256, 65, 434);
+    }
 
     // 副標題（#0f172a 粗體加柔和立體陰影）
     ctx.fillStyle = isDim ? "#94a3b8" : isLocked ? "#334155" : "#0f172a";
@@ -884,19 +1027,36 @@
     const ctx = canvas.getContext("2d");
 
     let curState = { emoji, title, subtitle, accentColor, isLocked, isDim: false };
-    const redraw = () =>
-      drawLabelCanvas(ctx, curState.emoji, curState.title, curState.subtitle, curState.accentColor, curState.isLocked, curState.isDim);
+    let compact = dream ? (true) : undefined;
+    const redraw = dream ? (() =>
+      drawLabelCanvas(ctx, curState.emoji, curState.title, curState.subtitle, curState.accentColor, curState.isLocked, curState.isDim, compact)) : (() =>
+      drawLabelCanvas(ctx, curState.emoji, curState.title, curState.subtitle, curState.accentColor, curState.isLocked, curState.isDim));
     redraw();
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.minFilter = THREE.LinearFilter;
-    const spriteMat = new THREE.SpriteMaterial({
+    const spriteMat = dream ? (new THREE.SpriteMaterial({
+      map: texture,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false
+    })) : (new THREE.SpriteMaterial({
       map: texture,
       transparent: true,
       depthTest: false,
       toneMapped: false
-    });
+    }));
     const sprite = new THREE.Sprite(spriteMat);
+    if (dream) {
+      sprite.userData.setCompact = (next) => {
+        if (compact === next) return;
+        compact = next;
+        redraw();
+        texture.needsUpdate = true;
+      };
+    }
     sprite.scale.set(11.5, 3.95, 1);
     sprite.renderOrder = 10;
     sprite.userData.updateSubtitle = (newSubtitle) => {
@@ -2452,7 +2612,12 @@
     const palette = [M.red, M.orange, M.yellow, M.green, M.blue, M.purple];
     const upd = [];
 
-    const s1 = grp(null, 0, 0, -3.5);
+    // 建築尺寸與外層升級彈跳分開，進度重算時不會被重設。
+    const mainSite = dream ? (grp(null, 0, 0, -3.5)) : undefined;
+    const s1 = dream ? (grp(mainSite)) : (grp(null, 0, 0, -3.5));
+    if (dream) {
+      s1.scale.setScalar(1.18);
+    }
     const wingL = grp(null, -6, 0, 1);
     const wingR = grp(null, 6, 0, 1);
     const crown = grp(null, 0, 8, -3.5);
@@ -2846,7 +3011,10 @@
     yard.add(yardGlow.mesh);
 
     // ---- 組裝三個階段群組（皆位於草皮頂面 y = STAGE_BASE_Y；初始化預設皆為隱藏 visible = false，完成度 >= 1% 才顯示第一階段）----
-    const stage1Group = grp(null, 0, STAGE_BASE_Y, 0); stage1Group.name = "tier1Group"; stage1Group.add(s1);
+    const stage1Group = grp(null, 0, STAGE_BASE_Y, 0); stage1Group.name = "tier1Group";
+    if (dream) {   stage1Group.add(mainSite);
+    } else {   stage1Group.add(s1);
+    }
     const stage2Group = grp(null, 0, STAGE_BASE_Y, 0); stage2Group.name = "tier2Group"; stage2Group.add(wingL, wingR);
     const stage3Group = grp(null, 0, STAGE_BASE_Y, 0); stage3Group.name = "tier3Group"; stage3Group.add(crown, yard);
     stage1Group.visible = false;
@@ -3035,36 +3203,55 @@
     depthWrite: false
   });
 
+  const shores = dream ? (createShorelines()) : undefined;
+
   // 半透明淡薄荷青淺灘圓環材質 (#38bdf8，透明度 0.55，稍微浮於深水上方)
-  const shallowLagoonMat = new THREE.MeshBasicMaterial({
+  const shallowLagoonMat = !dream ? (new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
     transparent: true,
     opacity: 0.55,
     side: THREE.DoubleSide,
     depthWrite: false
-  });
+  })) : undefined;
 
   // 【基礎地形與底座規模放大 1.4 倍】：三層動森立體階梯台地幾何初始即為放大最終尺寸
   // 底層沙灘基底：y = 0.6, 頂面高約 1.8
-  const sandGeometry = createRoundedCylinderGeometry(11.2, 12.32, 2.4, 0.65, 16);
+  const sandGeometry = !dream ? (createRoundedCylinderGeometry(11.2, 12.32, 2.4, 0.65, 16)) : undefined;
   // 中層綠草皮台地（配置 NPC、植被、小動物與單元標籤）：y = 2.2, 頂面高約 3.04
-  const midTurfGeometry = createRoundedCylinderGeometry(9.24, 10.08, 1.68, 0.55, 16);
+  const midTurfGeometry = !dream ? (createRoundedCylinderGeometry(9.24, 10.08, 1.68, 0.55, 16)) : undefined;
   // 頂層高台（頂面高約 5.08）：擺放該島核心主題地標
-  const summitTurfGeometry = createRoundedCylinderGeometry(6.16, 6.86, 2.16, 0.45, 16);
+  const summitTurfGeometry = !dream ? (createRoundedCylinderGeometry(6.16, 6.86, 2.16, 0.45, 16)) : undefined;
 
-  const shallowRingGeo = new THREE.RingGeometry(10.6, 16.2, 32);
-  shallowRingGeo.rotateX(-Math.PI / 2);
-  const foamRingGeo = new THREE.RingGeometry(11.3, 12.7, 28);
-  foamRingGeo.rotateX(-Math.PI / 2);
-  const outerFoamRingGeo = new THREE.RingGeometry(15.5, 16.6, 32);
-  outerFoamRingGeo.rotateX(-Math.PI / 2);
+  const shallowRingGeo = !dream ? (new THREE.RingGeometry(10.6, 16.2, 32)) : undefined;
+  if (!dream) {
+    shallowRingGeo.rotateX(-Math.PI / 2);
+  }
+  const foamRingGeo = !dream ? (new THREE.RingGeometry(11.3, 12.7, 28)) : undefined;
+  if (!dream) {
+    foamRingGeo.rotateX(-Math.PI / 2);
+  }
+  const outerFoamRingGeo = !dream ? (new THREE.RingGeometry(15.5, 16.6, 32)) : undefined;
+  if (!dream) {
+    outerFoamRingGeo.rotateX(-Math.PI / 2);
+  }
 
   /* ============================================================
-   * 3b. 主題島嶼細節強化：雙層台地、木製圍籬、路燈與低多邊形樹林
-   *     全部使用 InstancedMesh + 共用幾何/材質（每島僅約 6 個 draw call）
+   * 3b. 主島路燈與副島共用裝飾素材
    * ============================================================ */
   const decorTmp = new THREE.Object3D();
-  const decorGeo = {
+  const decorGeo = dream ? ({
+    pole: new THREE.CylinderGeometry(0.045, 0.065, 1.5, 5),
+    lantern: new THREE.OctahedronGeometry(0.15, 0),
+    lampGround: (() => {
+      const g = new THREE.PlaneGeometry(3.6, 3.6);
+      g.rotateX(-Math.PI / 2);
+      return g;
+    })(),
+    lampHalo: new THREE.SphereGeometry(0.42, 8, 6),
+    trunk: new THREE.CylinderGeometry(0.1, 0.16, 0.7, 5),
+    crownLo: new THREE.ConeGeometry(0.58, 0.95, 6),
+    crownHi: new THREE.ConeGeometry(0.42, 0.85, 6)
+  }) : ({
     terrace: createRoundedCylinderGeometry(6.9, 7.1, 0.65, 0.25, 16),
     post: new THREE.BoxGeometry(0.1, 0.55, 0.1),
     rail: new THREE.BoxGeometry(1, 0.06, 0.05),
@@ -3079,7 +3266,7 @@
     trunk: new THREE.CylinderGeometry(0.1, 0.16, 0.7, 5),
     crownLo: new THREE.ConeGeometry(0.58, 0.95, 6),
     crownHi: new THREE.ConeGeometry(0.42, 0.85, 6)
-  };
+  });
   const decorMat = {
     fence: new THREE.MeshLambertMaterial({ color: 0xb98150 }),
     pole: new THREE.MeshLambertMaterial({ color: 0x5b4636 }),
@@ -3133,6 +3320,43 @@
     mesh.receiveShadow = false;
     parent.add(mesh);
     return mesh;
+  }
+
+  function addIslandLanterns(islandRoot) {
+    // 前庭步道兩旁，避開施工告示牌、角色動線和後方各島地標。
+    const lampX = [-2.52, 2.52];
+    const poles = makeDecorInstanced(decorGeo.pole, decorMat.pole, lampX.length, islandRoot, true);
+    const lanterns = makeDecorInstanced(decorGeo.lantern, decorMat.lantern, lampX.length, islandRoot);
+    const lampGrounds = makeDecorInstanced(decorGeo.lampGround, decorMat.lampGround, lampX.length, islandRoot);
+    lampGrounds.renderOrder = 2;
+    lampGrounds.visible = false;
+    lampGrounds.userData.skipDimClone = true;
+    const lampHalos = makeDecorInstanced(decorGeo.lampHalo, decorMat.lampHalo, lampX.length, islandRoot);
+    lampHalos.renderOrder = 3;
+    lampHalos.visible = false;
+    lampHalos.userData.skipDimClone = true;
+    islandDecorLampGlowMeshes.push(lampGrounds, lampHalos);
+
+    lampX.forEach((lx, i) => {
+      const lz = 6.33;
+      decorTmp.rotation.set(0, 0, 0);
+      decorTmp.scale.set(1, 1, 1);
+      decorTmp.position.set(lx, STAGE_BASE_Y + 0.75, lz);
+      decorTmp.updateMatrix();
+      poles.setMatrixAt(i, decorTmp.matrix);
+      decorTmp.position.set(lx, STAGE_BASE_Y + 1.58, lz);
+      decorTmp.updateMatrix();
+      lanterns.setMatrixAt(i, decorTmp.matrix);
+      lampHalos.setMatrixAt(i, decorTmp.matrix);
+      decorTmp.position.set(lx, STAGE_BASE_Y + 0.035, lz);
+      decorTmp.updateMatrix();
+      lampGrounds.setMatrixAt(i, decorTmp.matrix);
+    });
+
+    [poles, lanterns, lampGrounds, lampHalos].forEach((m) => {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    });
   }
 
   function addIslandDecor(islandRoot, ix, iz, idx, themeHex) {
@@ -3251,8 +3475,6 @@
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     });
   }
-
-
 
   const sandMat = new THREE.MeshStandardMaterial({
     color: 0xf6dfa4,
@@ -3856,7 +4078,7 @@
     workProps.name = "workProps";
     root.add(workProps);
 
-    const animRefs = {};
+    const animRefs = dream ? ({ eyes: [], feet: [] }) : ({});
 
     // 腳底柔和陰影圓盤
     const shadowGeo = new THREE.CircleGeometry(0.48, 16);
@@ -3884,7 +4106,17 @@
     hitMesh.userData = { isGuardianNPC: true, npcId: islandId };
     root.add(hitMesh);
 
-    const stdMat = (color, opts = {}) =>
+    const stdMat = dream ? ((color, opts = {}) =>
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color(color).convertSRGBToLinear(),
+        flatShading: opts.flatShading ?? true,
+        roughness: opts.roughness ?? 0.55,
+        metalness: opts.metalness ?? 0.06,
+        emissive: opts.emissive ?? 0x000000,
+        emissiveIntensity: opts.emissiveIntensity ?? 0,
+        transparent: opts.transparent ?? false,
+        opacity: opts.opacity ?? 1
+      })) : ((color, opts = {}) =>
       new THREE.MeshStandardMaterial({
         color,
         flatShading: opts.flatShading ?? true,
@@ -3894,16 +4126,16 @@
         emissiveIntensity: opts.emissiveIntensity ?? 0,
         transparent: opts.transparent ?? false,
         opacity: opts.opacity ?? 1
-      });
+      }));
 
-    const eyeDarkMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
+    const eyeDarkMat = dream ? (new THREE.MeshBasicMaterial({ color: 0x030508 })) : (new THREE.MeshBasicMaterial({ color: 0x111827 }));
     const whiteMat = stdMat(0xffffff, { roughness: 0.45 });
-    const blushMat = new THREE.MeshBasicMaterial({ color: 0xff8fa3, transparent: true, opacity: 0.78 });
+    const blushMat = !dream ? (new THREE.MeshBasicMaterial({ color: 0xff8fa3, transparent: true, opacity: 0.78 })) : undefined;
 
     switch (islandId) {
       /* ----------------------------------------------------------
        * 1. 🖥️ 電腦探險島：【水獺工程師阿水】
-       *    棕色圓角身軀、額頭護目鏡、手持小扳手，有規律敲擊小石塊的微動作
+       *    棕色圓角身軀、額頭護目鏡、手持小扳手檢查維修台
        * ---------------------------------------------------------- */
       case "sys": {
         const otterBrown = stdMat(0x7f4f24, { roughness: 0.62 });
@@ -3963,6 +4195,9 @@
           const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), eyeDarkMat);
           eye.position.set(ex, 0.05, 0.32);
           headPivot.add(eye);
+          if (dream) {
+            animRefs.eyes.push(eye);
+          }
         });
 
         // 額頭護目鏡 (Goggles on forehead)
@@ -4014,23 +4249,37 @@
         rightArm.add(wrenchGroup);
         animRefs.handTool = wrenchGroup;
 
+        // 齒輪工坊的維修台，外殼與儀表共用一個網格。
+        const machine = dream ? (new THREE.Group()) : undefined;
+        if (dream) {
+          machine.position.set(0.29, 0.18, 0.53);
+          animRefs.machine = machine;
+        }
+
         // 面前被規律敲擊的小石塊與晶體
-        const rockHolder = new THREE.Group();
-        rockHolder.position.set(0.24, 0.18, 0.52);
-        const smallRock = new THREE.Mesh(
+        const rockHolder = !dream ? (new THREE.Group()) : undefined;
+        if (!dream) {
+          rockHolder.position.set(0.24, 0.18, 0.52);
+        }
+        const smallRock = !dream ? (new THREE.Mesh(
           new THREE.DodecahedronGeometry(0.22, 0),
           stdMat(0x64748b, { roughness: 0.78 })
-        );
-        smallRock.scale.set(1.15, 0.85, 1.05);
-        smallRock.castShadow = true;
-        rockHolder.add(smallRock);
-
+        )) : undefined;
+        if (!dream) {
+          smallRock.scale.set(1.15, 0.85, 1.05);
+          smallRock.castShadow = true;
+          rockHolder.add(smallRock);
+        }
         const chipCrystal = new THREE.Mesh(
           new THREE.OctahedronGeometry(0.1, 0),
           lensMat
         );
         chipCrystal.position.set(0, 0.18, 0);
-        rockHolder.add(chipCrystal);
+        if (dream) {
+          machine.add(chipCrystal);
+        } else {
+          rockHolder.add(chipCrystal);
+        }
 
         const sparkRingGeo = new THREE.RingGeometry(0.12, 0.22, 12);
         sparkRingGeo.rotateX(-Math.PI / 2);
@@ -4042,10 +4291,16 @@
         });
         const sparkRing = new THREE.Mesh(sparkRingGeo, sparkMat);
         sparkRing.position.y = 0.24;
-        rockHolder.add(sparkRing);
+        if (dream) {
+          machine.add(sparkRing);
 
-        workProps.add(rockHolder);
-        animRefs.sysRock = rockHolder;
+          workProps.add(machine);
+        } else {
+          rockHolder.add(sparkRing);
+
+          workProps.add(rockHolder);
+          animRefs.sysRock = rockHolder;
+        }
         animRefs.sysSparkRing = sparkRing;
         animRefs.sysSparkMat = sparkMat;
         break;
@@ -4109,6 +4364,9 @@
           const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), eyeDarkMat);
           eye.position.set(ex, 0.05, 0.31);
           headPivot.add(eye);
+          if (dream) {
+            animRefs.eyes.push(eye);
+          }
 
           const brow = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), shibaWhite);
           brow.position.set(ex * 0.95, 0.13, 0.31);
@@ -4264,6 +4522,9 @@
           const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), eyeDarkMat);
           pupil.position.z = 0.11;
           eyeTurret.add(pupil);
+          if (dream) {
+            animRefs.eyes.push(sclera, pupil);
+          }
           headPivot.add(eyeTurret);
           if (eIdx === 0) animRefs.camiEyeL = eyeTurret;
           else animRefs.camiEyeR = eyeTurret;
@@ -4318,6 +4579,9 @@
         miniBoard.rotation.x = -0.12;
         miniBoard.castShadow = true;
         miniEasel.add(miniBoard);
+        if (dream) {
+          animRefs.board = miniBoard;
+        }
 
         // 畫架旁迷你調色盤與色點
         const palette = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.035, 10), woodE);
@@ -4389,10 +4653,16 @@
           const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), whiteMat);
           eye.position.set(ex, 0.05, 0.34);
           headPivot.add(eye);
+          if (dream) {
+            animRefs.eyes.push(eye);
+          }
 
           const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), eyeDarkMat);
           pupil.position.set(ex, 0.05, 0.37);
           headPivot.add(pupil);
+          if (dream) {
+            animRefs.eyes.push(pupil);
+          }
 
           const ear = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), tanukiDark);
           ear.position.set(ex * 1.85, 0.25, -0.02);
@@ -4537,6 +4807,9 @@
           const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), eyeDarkMat);
           eye.position.set(ex, 0.26, 0.2);
           headPivot.add(eye);
+          if (dream) {
+            animRefs.eyes.push(eye);
+          }
         });
 
         // 羽翼斗笠 (Conical Bamboo Hat)
@@ -4631,6 +4904,9 @@
           flipper.scale.set(0.95, 0.6, 1.4);
           flipper.position.set(lx, 0.075, 0.06);
           bodyPivot.add(flipper);
+          if (dream) {
+            animRefs.feet.push(flipper);
+          }
         });
 
         headPivot.position.set(0, 0.96, 0.02);
@@ -4653,6 +4929,9 @@
           const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), eyeDarkMat);
           eye.position.set(ex, 0.06, 0.32);
           headPivot.add(eye);
+          if (dream) {
+            animRefs.eyes.push(eye);
+          }
 
           const ear = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), seaOtterBrown);
           ear.position.set(ex * 2.1, 0.18, -0.02);
@@ -4746,13 +5025,15 @@
         const visor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.22, 0.12), visorBlack);
         visor.position.set(0, 0.02, 0.24);
         headPivot.add(visor);
+        if (!dream) {
 
-        // 發光像素雙眼 (^ ^)
-        [-0.11, 0.11].forEach((ex) => {
-          const pEye = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.03), neonCyan);
-          pEye.position.set(ex, 0.03, 0.3);
-          headPivot.add(pEye);
-        });
+          // 發光像素雙眼 (^ ^)
+          [-0.11, 0.11].forEach((ex) => {
+            const pEye = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.03), neonCyan);
+            pEye.position.set(ex, 0.03, 0.3);
+            headPivot.add(pEye);
+          });
+        }
 
         // 頭頂微光天線
         const antRod = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.26, 6), visorBlack);
@@ -4803,8 +5084,14 @@
     const exclSprite = createExclamationSprite(1.35);
     exclSprite.position.set(0, 2.05, 0);
     root.add(exclSprite);
+    if (dream) {
 
-    root.scale.setScalar(1.16);
+      root.scale.setScalar(1.58);
+      headPivot.scale.setScalar(1.1);
+    } else {
+
+      root.scale.setScalar(1.16);
+    }
 
     return {
       id: islandId,
@@ -5158,55 +5445,61 @@
     islandRoot.userData = { islandId: isl.id, islandName: isl.name };
 
     // 1. 島嶼底座周圍半透明淡薄荷青淺灘圓環 (#38bdf8, 透明度 0.55, 浮於深水上方)
-    const shallowRing = new THREE.Mesh(shallowRingGeo, shallowLagoonMat);
-    shallowRing.position.y = 0.08;
-    islandRoot.add(shallowRing);
+    const shallowRing = !dream ? (new THREE.Mesh(shallowRingGeo, shallowLagoonMat)) : undefined;
+    if (!dream) {
+      shallowRing.position.y = 0.08;
+      islandRoot.add(shallowRing);
+    }
 
     // 2. 內側沙灘浪花圈 + 淺灘外緣動態白色浪花圈 (Shore Foam：獨立材質支援呼吸縮放與淡入淡出)
-    const innerFoamMat = foamMat.clone();
-    const foamRing = new THREE.Mesh(foamRingGeo, innerFoamMat);
-    foamRing.position.y = 0.14;
-    islandRoot.add(foamRing);
+    const innerFoamMat = !dream ? (foamMat.clone()) : undefined;
+    const foamRing = !dream ? (new THREE.Mesh(foamRingGeo, innerFoamMat)) : undefined;
+    if (!dream) {
+      foamRing.position.y = 0.14;
+      islandRoot.add(foamRing);
+    }
 
-    const outerFoamMat = foamMat.clone();
-    const outerFoamRing = new THREE.Mesh(outerFoamRingGeo, outerFoamMat);
-    outerFoamRing.position.y = 0.11;
-    islandRoot.add(outerFoamRing);
+    const outerFoamMat = !dream ? (foamMat.clone()) : undefined;
+    const outerFoamRing = !dream ? (new THREE.Mesh(outerFoamRingGeo, outerFoamMat)) : undefined;
+    if (!dream) {
+      outerFoamRing.position.y = 0.11;
+      islandRoot.add(outerFoamRing);
+    }
 
     // 圓角沙灘基底（底層：海面沙灘延伸）
-    const sandBase = new THREE.Mesh(sandGeometry, sandMat);
-    sandBase.position.y = 0.6;
-    sandBase.castShadow = true;
-    sandBase.receiveShadow = true;
-    islandRoot.add(sandBase);
+    const sandBase = !dream ? (new THREE.Mesh(sandGeometry, sandMat)) : undefined;
+    if (!dream) {
+      sandBase.position.y = 0.6;
+      sandBase.castShadow = true;
+      sandBase.receiveShadow = true;
+      islandRoot.add(sandBase);
+    }
 
-    // 海面沙灘或木棧延伸平台 (Wooden Deck Platform Extension)
     const inwardAngle = Math.atan2(-ix, -iz);
-    const beachDeck = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.22, 3.0), woodMat);
-    beachDeck.position.set(0, 1.0, 8.6);
-    beachDeck.rotation.y = inwardAngle;
-    beachDeck.castShadow = true;
-    beachDeck.receiveShadow = true;
-    islandRoot.add(beachDeck);
+    const beachDeck = !dream ? (new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.22, 3.0), woodMat)) : undefined;
+    if (!dream) {
+      beachDeck.position.set(0, 1.0, 8.6);
+      beachDeck.rotation.y = inwardAngle;
+      beachDeck.castShadow = true;
+      beachDeck.receiveShadow = true;
+      islandRoot.add(beachDeck);
+    }
 
     // 中層：綠草皮台地（配置小動物 NPC、植被、圍籬、單元標籤）
-    const topColor = new THREE.Color(isl.color || "#5fd18b").lerp(new THREE.Color(0x6fd87f), 0.25);
-    const turfMat = new THREE.MeshStandardMaterial({
+    const topColor = !dream ? (new THREE.Color(isl.color || "#5fd18b").lerp(new THREE.Color(0x6fd87f), 0.25)) : undefined;
+    const turfMat = !dream ? (new THREE.MeshStandardMaterial({
       color: topColor,
       roughness: 0.68,
       metalness: 0.04,
       flatShading: true
-    });
-    const midTurfMesh = new THREE.Mesh(midTurfGeometry, turfMat);
-    midTurfMesh.position.y = 2.2;
-    midTurfMesh.castShadow = true;
-    midTurfMesh.receiveShadow = true;
-    islandRoot.add(midTurfMesh);
-
-    // 建造該島核心主題建築（立體瓦片斜屋頂、凸出木窗框、暖黃發光窗戶、門口小階梯、主題招牌、圍欄、花叢步道）
-    // 【舊單一地標已移除】改由 createIslandStageSystem 的 Stage 1/2/3 取代，避免 (0,y,0) 原點新舊穿模
-    // buildIslandThemeHouse(isl, idx, islandRoot);
-
+    })) : undefined;
+    const midTurfMesh = !dream ? (new THREE.Mesh(midTurfGeometry, turfMat)) : undefined;
+    if (!dream) {
+      midTurfMesh.position.y = 2.2;
+      midTurfMesh.castShadow = true;
+      midTurfMesh.receiveShadow = true;
+      islandRoot.add(midTurfMesh);
+    }
     // 島嶼四階段繁榮度建築子群組（level1Props, level2Props, level3Props - 頂層核心傲立）
     const { level1Props, level2Props, level3Props, animRefs: islandAnimRefs } = createIslandProsperityProps(
       isl.id,
@@ -5227,79 +5520,147 @@
     islandRoot.userData.level2Props = level2Props;
     islandRoot.userData.level3Props = level3Props;
 
-    // 動森風低多邊形小樹點綴（配置於中層綠草皮邊緣，適度放大展開）
-    const tree1 = createToyTree(0x4cc970, 1.15);
-    tree1.position.set(-3.85, 3.04, -1.95);
-    islandRoot.add(tree1);
-
-    const tree2 = createToyTree(0x68d886, 1.05);
-    tree2.position.set(3.8, 3.04, -2.1);
-    islandRoot.add(tree2);
-
-    const tree3 = createToyTree(0x3ab764, 0.95);
-    tree3.position.set(-3.3, 3.04, 2.6);
-    islandRoot.add(tree3);
+    const landscape = dream ? (buildIslandLandscape(isl.id, angle, STAGE_BASE_Y, [
+      stageSys.tier1Group, stageSys.tier2Group, stageSys.tier3Group
+    ])) : undefined;
+    if (dream) {
+      islandRoot.add(landscape.root);
+      islandRoot.userData.treeCoords = landscape.treeCoords;
+      shores.add(islandRoot, 12, idx * 2.4, landscape.coastOffset);
+      stageAnims.push(landscape.animate);
+    }
 
     // 島嶼生態與生物動態：配置於中層綠草皮台地
+    const accent = dream ? (new THREE.Color(isl.color).getHex()) : undefined;
+    function addResident(list, resident) {
+      if (resident.kind) resident.root.scale.setScalar(1.78);
+      prepareResident(resident, landscape.life, accent);
+      list.push(resident);
+    }
+
+    // 動森風低多邊形小樹點綴（配置於中層綠草皮邊緣，適度放大展開）
+    const tree1 = !dream ? (createToyTree(0x4cc970, 1.15)) : undefined;
+    if (!dream) {
+      tree1.position.set(-3.85, 3.04, -1.95);
+      islandRoot.add(tree1);
+    }
+
+    const tree2 = !dream ? (createToyTree(0x68d886, 1.05)) : undefined;
+    if (!dream) {
+      tree2.position.set(3.8, 3.04, -2.1);
+      islandRoot.add(tree2);
+    }
+
+    const tree3 = !dream ? (createToyTree(0x3ab764, 0.95)) : undefined;
+    if (!dream) {
+      tree3.position.set(-3.3, 3.04, 2.6);
+      islandRoot.add(tree3);
+    }
     const critter1 = idx % 2 === 0 ? createLowPolyBunny() : createMiniPatrolVillager(isl.color);
     const c1Excl = createExclamationSprite(0.95);
     c1Excl.position.set(0, 0.85, 0);
     critter1.root.add(c1Excl);
-    const c1HomeX = -2.85;
+    const c1HomeX = dream ? (-3.42) : (-2.85);
     const c1HomeZ = 0.25;
     const c1BaseY = 3.04;
     critter1.root.position.set(c1HomeX, c1BaseY, c1HomeZ);
     islandRoot.add(critter1.root);
-    islandCritters.push({
-      ...critter1,
-      islandId: isl.id,
-      islandIndex: idx,
-      exclSprite: c1Excl,
-      greetStart: -99,
-      greetDuration: 1.15,
-      homeX: c1HomeX,
-      homeZ: c1HomeZ,
-      baseY: c1BaseY,
-      curX: c1HomeX,
-      curZ: c1HomeZ,
-      targetX: c1HomeX + 0.45,
-      targetZ: c1HomeZ - 0.35,
-      roamRadius: 0.68,
-      state: "walk",
-      nextSwitchTime: idx * 0.7 + 1.2,
-      speed: 0.55 + (idx % 3) * 0.12,
-      phase: idx * 1.3
-    });
+    if (dream) {
+      addResident(islandCritters, {
+        ...critter1,
+        islandId: isl.id,
+        islandIndex: idx,
+        exclSprite: c1Excl,
+        greetStart: -99,
+        greetDuration: 1.15,
+        homeX: c1HomeX,
+        homeZ: c1HomeZ,
+        baseY: c1BaseY,
+        curX: c1HomeX,
+        curZ: c1HomeZ,
+        targetX: c1HomeX + 0.45,
+        targetZ: c1HomeZ - 0.35,
+        roamRadius: 0.68,
+        state: "walk",
+        nextSwitchTime: idx * 0.7 + 1.2,
+        speed: 0.55 + (idx % 3) * 0.12,
+        phase: idx * 1.3
+      });
+    } else {
+      islandCritters.push({
+        ...critter1,
+        islandId: isl.id,
+        islandIndex: idx,
+        exclSprite: c1Excl,
+        greetStart: -99,
+        greetDuration: 1.15,
+        homeX: c1HomeX,
+        homeZ: c1HomeZ,
+        baseY: c1BaseY,
+        curX: c1HomeX,
+        curZ: c1HomeZ,
+        targetX: c1HomeX + 0.45,
+        targetZ: c1HomeZ - 0.35,
+        roamRadius: 0.68,
+        state: "walk",
+        nextSwitchTime: idx * 0.7 + 1.2,
+        speed: 0.55 + (idx % 3) * 0.12,
+        phase: idx * 1.3
+      });
+    }
 
     const critter2 = idx % 3 === 1 ? createLowPolyBunny() : createLowPolyDuck();
     const c2Excl = createExclamationSprite(0.95);
     c2Excl.position.set(0, 0.85, 0);
     critter2.root.add(c2Excl);
-    const c2HomeX = idx % 2 === 0 ? 3.35 : 3.05;
-    const c2HomeZ = idx % 2 === 0 ? 2.45 : 2.15;
+    const c2HomeX = dream ? (3.28) : (idx % 2 === 0 ? 3.35 : 3.05);
+    const c2HomeZ = dream ? (2.05) : (idx % 2 === 0 ? 2.45 : 2.15);
     const c2BaseY = GROUND_TOP_Y.ISLAND_TURF;
     critter2.root.position.set(c2HomeX, c2BaseY, c2HomeZ);
     islandRoot.add(critter2.root);
-    islandCritters.push({
-      ...critter2,
-      islandId: isl.id,
-      islandIndex: idx,
-      exclSprite: c2Excl,
-      greetStart: -99,
-      greetDuration: 1.15,
-      homeX: c2HomeX,
-      homeZ: c2HomeZ,
-      baseY: c2BaseY,
-      curX: c2HomeX,
-      curZ: c2HomeZ,
-      targetX: c2HomeX - 0.38,
-      targetZ: c2HomeZ + 0.32,
-      roamRadius: 0.55,
-      state: "peck",
-      nextSwitchTime: idx * 0.9 + 1.8,
-      speed: 0.48 + (idx % 2) * 0.12,
-      phase: idx * 2.1 + 0.8
-    });
+    if (dream) {
+      addResident(islandCritters, {
+        ...critter2,
+        islandId: isl.id,
+        islandIndex: idx,
+        exclSprite: c2Excl,
+        greetStart: -99,
+        greetDuration: 1.15,
+        homeX: c2HomeX,
+        homeZ: c2HomeZ,
+        baseY: c2BaseY,
+        curX: c2HomeX,
+        curZ: c2HomeZ,
+        targetX: c2HomeX - 0.38,
+        targetZ: c2HomeZ + 0.32,
+        roamRadius: 0.55,
+        state: "peck",
+        nextSwitchTime: idx * 0.9 + 1.8,
+        speed: 0.48 + (idx % 2) * 0.12,
+        phase: idx * 2.1 + 0.8
+      });
+    } else {
+      islandCritters.push({
+        ...critter2,
+        islandId: isl.id,
+        islandIndex: idx,
+        exclSprite: c2Excl,
+        greetStart: -99,
+        greetDuration: 1.15,
+        homeX: c2HomeX,
+        homeZ: c2HomeZ,
+        baseY: c2BaseY,
+        curX: c2HomeX,
+        curZ: c2HomeZ,
+        targetX: c2HomeX - 0.38,
+        targetZ: c2HomeZ + 0.32,
+        roamRadius: 0.55,
+        state: "peck",
+        nextSwitchTime: idx * 0.9 + 1.8,
+        speed: 0.48 + (idx % 2) * 0.12,
+        phase: idx * 2.1 + 0.8
+      });
+    }
 
     // 建立該島專屬的「主題守護 NPC」
     const npcSpec = GUARDIAN_NPC_SPECS[isl.id] || GUARDIAN_NPC_SPECS.sys;
@@ -5309,11 +5670,43 @@
       guardianNPC.homeOffset.y,
       iz + guardianNPC.homeOffset.z
     );
+    if (dream) {
+      dressGuardian(guardianNPC);
+    }
     guardianNPCsGroup.add(guardianNPC.root);
     guardianNPCs.push(guardianNPC);
 
     // 【任務 2】各主題島嶼額外增設 2 名可愛 Q 版 NPC / 低多邊形小動物（草地 / 長椅旁，避開 Stage 1~3 與守護 NPC）
-    const buddySpecsByIsland = [
+    const buddySpecsByIsland = dream ? ([
+      [
+        { species: "chibi", shirtMat: npcExtraMat.shirtBlue, hatMat: npcExtraMat.hatNavy, skinMat: npcExtraMat.skinLight },
+        { species: "penguin" }
+      ],
+      [
+        { species: "bear", furMat: npcExtraMat.bearBrown },
+        { species: "cat", furMat: npcExtraMat.catOrange }
+      ],
+      [
+        { species: "chibi", shirtMat: npcExtraMat.shirtPurple, hatMat: npcExtraMat.hatStraw, skinMat: npcExtraMat.skinWarm },
+        { species: "bunny", furMat: npcExtraMat.bunnyGray }
+      ],
+      [
+        { species: "cat", furMat: npcExtraMat.catGray },
+        { species: "bear", furMat: npcExtraMat.bearPanda }
+      ],
+      [
+        { species: "chibi", shirtMat: npcExtraMat.shirtGold, hatMat: npcExtraMat.hatStraw, skinMat: npcExtraMat.skinLight },
+        { species: "bunny", furMat: npcExtraMat.bunnyWhite }
+      ],
+      [
+        { species: "penguin" },
+        { species: "chibi", shirtMat: npcExtraMat.shirtTeal, hatMat: npcExtraMat.hatRed, skinMat: npcExtraMat.skinWarm }
+      ],
+      [
+        { species: "cat", furMat: npcExtraMat.catCream },
+        { species: "bear", furMat: npcExtraMat.bearTan }
+      ]
+    ]) : ([
       [
         { species: "chibi", shirtMat: npcExtraMat.shirtBlue, hatMat: npcExtraMat.hatNavy, skinMat: npcExtraMat.skinLight, mode: "wave" },
         { species: "penguin", mode: "circle" }
@@ -5342,7 +5735,7 @@
         { species: "cat", furMat: npcExtraMat.catCream, mode: "wave" },
         { species: "bear", furMat: npcExtraMat.bearTan, mode: "circle" }
       ]
-    ];
+    ]);
     const pairSpecs = buddySpecsByIsland[idx % buddySpecsByIsland.length];
     const buddySpots = [
       { x: -2.05, z: 2.35, yaw: 0.45 },
@@ -5350,20 +5743,34 @@
     ];
     pairSpecs.forEach((bSpec, bIdx) => {
       const sp = buddySpots[bIdx];
-      const buddy = createCuteIslandBuddy(bSpec.species, { ...bSpec, scale: 1.05 });
+      const buddy = dream ? (createCuteIslandBuddy(bSpec.species, { ...bSpec, scale: 1.91 })) : (createCuteIslandBuddy(bSpec.species, { ...bSpec, scale: 1.05 }));
       buddy.root.position.set(sp.x, GROUND_TOP_Y.ISLAND_TURF, sp.z);
       buddy.root.rotation.y = sp.yaw;
       islandRoot.add(buddy.root);
-      islandBuddies.push({
-        ...buddy,
-        islandIndex: idx,
-        homeX: sp.x,
-        homeZ: sp.z,
-        baseY: GROUND_TOP_Y.ISLAND_TURF,
-        baseYaw: sp.yaw,
-        mode: bSpec.mode,
-        phase: idx * 1.45 + bIdx * 2.1
-      });
+      if (dream) {
+        addResident(islandBuddies, {
+          ...buddy,
+          islandIndex: idx,
+          homeX: sp.x,
+          homeZ: sp.z,
+          baseY: GROUND_TOP_Y.ISLAND_TURF,
+          baseYaw: sp.yaw,
+          seat: bIdx === 0,
+          greetStart: -99,
+          phase: idx * 1.45 + bIdx * 2.1
+        });
+      } else {
+        islandBuddies.push({
+          ...buddy,
+          islandIndex: idx,
+          homeX: sp.x,
+          homeZ: sp.z,
+          baseY: GROUND_TOP_Y.ISLAND_TURF,
+          baseYaw: sp.yaw,
+          mode: bSpec.mode,
+          phase: idx * 1.45 + bIdx * 2.1
+        });
+      }
     });
 
     // 左前草地小木椅點綴（供島民夥伴歇息，避開建築區與步道）
@@ -5379,9 +5786,14 @@
       islandBench.add(leg);
     });
     islandRoot.add(islandBench);
+    if (dream) {
 
-    // 中層台地圍籬、路燈與低多邊形樹林
-    addIslandDecor(islandRoot, ix, iz, idx, isl.color);
+      addIslandLanterns(islandRoot);
+    } else {
+
+      // 中層台地圍籬、路燈與低多邊形樹林
+      addIslandDecor(islandRoot, ix, iz, idx, isl.color);
+    }
 
     // 【碰撞體同步立體擴大對齊】：涵蓋 1.4 倍放大後 3 層階梯台地與高頂建築，確保 Raycaster 點擊 100% 精準拾取
     const islandHitGeo = new THREE.CylinderGeometry(12.5, 13.5, 8.0, 16);
@@ -5399,7 +5811,7 @@
     dockDeck.receiveShadow = true;
     dockGroup.add(dockDeck);
 
-    // 碼頭木樁
+    // 碼頭木樁與護欄，木板和階梯併入地形網格。
     [
       [-0.95, 9.4],
       [0.95, 9.4],
@@ -5407,18 +5819,30 @@
       [0.95, 14.2]
     ].forEach(([px, pz]) => {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.6, 6), postMat);
-      post.position.set(px, 0.25, pz);
+      if (dream) {
+        post.position.set(px, pz < 10 ? 2.38 : 0.83, pz);
+      } else {
+        post.position.set(px, 0.25, pz);
+      }
       post.castShadow = true;
       dockGroup.add(post);
     });
 
     // 碼頭燈柱與橘黃色燈籠（使用自發光材質＋微光光暈球體，免除多餘 PointLight 效能開銷）
     const lampPole = new THREE.Mesh(sharedDockLampPoleGeo, postMat);
-    lampPole.position.set(0.68, 1.75, 9.45);
+    if (dream) {
+      lampPole.position.set(0.93, 1.92, 12.38);
+    } else {
+      lampPole.position.set(0.68, 1.75, 9.45);
+    }
     dockGroup.add(lampPole);
 
     const lampArm = new THREE.Mesh(sharedDockLampArmGeo, postMat);
-    lampArm.position.set(0.46, 2.72, 9.45);
+    if (dream) {
+      lampArm.position.set(0.71, 2.89, 12.38);
+    } else {
+      lampArm.position.set(0.46, 2.72, 9.45);
+    }
     dockGroup.add(lampArm);
 
     const bulbMat = new THREE.MeshBasicMaterial({
@@ -5429,7 +5853,11 @@
     dockBulbMaterials.push(bulbMat);
 
     const lanternBulb = new THREE.Mesh(sharedDockLampBulbGeo, bulbMat);
-    lanternBulb.position.set(0.24, 2.48, 9.45);
+    if (dream) {
+      lanternBulb.position.set(0.49, 2.65, 12.38);
+    } else {
+      lanternBulb.position.set(0.24, 2.48, 9.45);
+    }
     dockGroup.add(lanternBulb);
 
     const dockGlowMat = new THREE.MeshBasicMaterial({
@@ -5442,7 +5870,11 @@
     });
     dockLampGlowMaterials.push(dockGlowMat);
     const dockGlowMesh = new THREE.Mesh(sharedDockLampGlowGeo, dockGlowMat);
-    dockGlowMesh.position.set(0.24, 2.48, 9.45);
+    if (dream) {
+      dockGlowMesh.position.set(0.49, 2.65, 12.38);
+    } else {
+      dockGlowMesh.position.set(0.24, 2.48, 9.45);
+    }
     dockGlowMesh.userData.skipDimClone = true;
     dockGroup.add(dockGlowMesh);
 
@@ -5459,12 +5891,20 @@
     });
     dockWaterGlowMaterials.push(waterGlowMat);
     const waterGlowMesh = new THREE.Mesh(sharedDockWaterGlowGeo, waterGlowMat);
-    waterGlowMesh.position.set(0.24, 0.18, 9.45);
+    if (dream) {
+      waterGlowMesh.position.set(0.49, 0.18, 12.38);
+    } else {
+      waterGlowMesh.position.set(0.24, 0.18, 9.45);
+    }
     waterGlowMesh.userData.skipDimClone = true;
     dockGroup.add(waterGlowMesh);
 
     const dockPlankGlow = makeGroundGlowPlane(3.2, 3.2, 0xffbe4d, 1.11);
-    dockPlankGlow.mesh.position.set(0.24, 1.11, 9.45);
+    if (dream) {
+      dockPlankGlow.mesh.position.set(0.49, 1.15, 12.38);
+    } else {
+      dockPlankGlow.mesh.position.set(0.24, 1.11, 9.45);
+    }
     dockGroup.add(dockPlankGlow.mesh);
     nightGlowUpdaters.push((nb) => {
       const show = nb > 0.01;
@@ -5474,9 +5914,11 @@
 
     islandRoot.add(dockGroup);
 
-    // 島嶼懸浮名稱牌（適度抬高以適配 3 層台地與高台建築）
+    // 主島名牌由 frameMapLabels 依鏡頭方位放在最高地標上方。
     const labelSprite = createLabelSprite(isl.emoji, isl.name, isl.tag, isl.color, false);
-    labelSprite.position.set(0, 13.4, 0);
+    if (!dream) {
+      labelSprite.position.set(0, 13.4, 0);
+    }
     islandRoot.add(labelSprite);
 
     // 年級篩選「Highlight Beacon」金黃呼吸微光圓環
@@ -5512,41 +5954,76 @@
       0.26,
       Math.sin(angle) * dockWaterRadius
     );
-    islandRecords.push({
-      id: isl.id,
-      name: isl.name,
-      tag: isl.tag,
-      sequenceLen: Array.isArray(isl.sequence) ? isl.sequence.length : 0,
-      index: idx,
-      angle,
-      group: islandRoot,
-      shallowRing,
-      foamRing,
-      innerFoamMat,
-      outerFoamRing,
-      outerFoamMat,
-      labelSprite,
-      beaconRing,
-      beaconMat,
-      grades: islandGrades,
-      dimmed: false,
-      level1Props,
-      level2Props,
-      level3Props,
-      tier1Group: stageSys.tier1Group,
-      tier2Group: stageSys.tier2Group,
-      tier3Group: stageSys.tier3Group,
-      animRefs: islandAnimRefs,
-      stageSys,
-      stageLevel: null,
-      guardianNPC,
-      currentLevel: null,
-      progressPct: 0,
-      dockPos,
-      dockWaterPos,
-      inwardAngle,
-      phase: idx * 0.9
-    });
+    if (dream) {
+      islandRecords.push({
+        id: isl.id,
+        name: isl.name,
+        tag: isl.tag,
+        sequenceLen: Array.isArray(isl.sequence) ? isl.sequence.length : 0,
+        index: idx,
+        angle,
+        group: islandRoot,
+        labelSprite,
+        life: landscape.life,
+        nearby: false,
+        beaconRing,
+        beaconMat,
+        grades: islandGrades,
+        dimmed: false,
+        level1Props,
+        level2Props,
+        level3Props,
+        tier1Group: stageSys.tier1Group,
+        tier2Group: stageSys.tier2Group,
+        tier3Group: stageSys.tier3Group,
+        animRefs: islandAnimRefs,
+        stageSys,
+        stageLevel: null,
+        guardianNPC,
+        currentLevel: null,
+        progressPct: 0,
+        dockPos,
+        dockWaterPos,
+        inwardAngle,
+        phase: idx * 0.9
+      });
+    } else {
+      islandRecords.push({
+        id: isl.id,
+        name: isl.name,
+        tag: isl.tag,
+        sequenceLen: Array.isArray(isl.sequence) ? isl.sequence.length : 0,
+        index: idx,
+        angle,
+        group: islandRoot,
+        shallowRing,
+        foamRing,
+        innerFoamMat,
+        outerFoamRing,
+        outerFoamMat,
+        labelSprite,
+        beaconRing,
+        beaconMat,
+        grades: islandGrades,
+        dimmed: false,
+        level1Props,
+        level2Props,
+        level3Props,
+        tier1Group: stageSys.tier1Group,
+        tier2Group: stageSys.tier2Group,
+        tier3Group: stageSys.tier3Group,
+        animRefs: islandAnimRefs,
+        stageSys,
+        stageLevel: null,
+        guardianNPC,
+        currentLevel: null,
+        progressPct: 0,
+        dockPos,
+        dockWaterPos,
+        inwardAngle,
+        phase: idx * 0.9
+      });
+    }
   });
 
   /* ============================================================
@@ -5828,39 +6305,62 @@
     };
   }
 
+  // 封印時縮小島體與點擊範圍，解封時還原聖殿平台、地標、石柱的原始比例。
+  const reefTerrain = dream ? (new THREE.Group()) : undefined;
+  if (dream) {
+    mysteryReefGroup.add(reefTerrain);
+    shores.add(reefTerrain, 22.3, 1.2);
+  }
+
   // 中央聖殿島海面固定淺灘圓環（規模放大 1.65 倍至半徑 31.0）與雙層呼吸浪花圈
-  const reefShallowGeo = new THREE.RingGeometry(18.5, 31.0, 40);
-  reefShallowGeo.rotateX(-Math.PI / 2);
-  const reefShallowRing = new THREE.Mesh(reefShallowGeo, shallowLagoonMat);
-  reefShallowRing.position.set(0, 0.08, 0);
-  scene.add(reefShallowRing);
+  const reefShallowGeo = !dream ? (new THREE.RingGeometry(18.5, 31.0, 40)) : undefined;
+  if (!dream) {
+    reefShallowGeo.rotateX(-Math.PI / 2);
+  }
+  const reefShallowRing = !dream ? (new THREE.Mesh(reefShallowGeo, shallowLagoonMat)) : undefined;
+  if (!dream) {
+    reefShallowRing.position.set(0, 0.08, 0);
+    scene.add(reefShallowRing);
+  }
 
-  const reefFoamGeo = new THREE.RingGeometry(21.1, 24.1, 36);
-  reefFoamGeo.rotateX(-Math.PI / 2);
-  const reefInnerFoamMat = foamMat.clone();
-  const reefFoam = new THREE.Mesh(reefFoamGeo, reefInnerFoamMat);
-  reefFoam.position.y = 0.14;
-  mysteryReefGroup.add(reefFoam);
+  const reefFoamGeo = !dream ? (new THREE.RingGeometry(21.1, 24.1, 36)) : undefined;
+  if (!dream) {
+    reefFoamGeo.rotateX(-Math.PI / 2);
+  }
+  const reefInnerFoamMat = !dream ? (foamMat.clone()) : undefined;
+  const reefFoam = !dream ? (new THREE.Mesh(reefFoamGeo, reefInnerFoamMat)) : undefined;
+  if (!dream) {
+    reefFoam.position.y = 0.14;
+    mysteryReefGroup.add(reefFoam);
+  }
 
-  const reefOuterFoamGeo = new THREE.RingGeometry(29.8, 31.8, 40);
-  reefOuterFoamGeo.rotateX(-Math.PI / 2);
-  const reefOuterFoamMat = foamMat.clone();
-  const reefOuterFoam = new THREE.Mesh(reefOuterFoamGeo, reefOuterFoamMat);
-  reefOuterFoam.position.set(0, 0.11, 0);
-  mysteryReefGroup.add(reefOuterFoam);
+  const reefOuterFoamGeo = !dream ? (new THREE.RingGeometry(29.8, 31.8, 40)) : undefined;
+  if (!dream) {
+    reefOuterFoamGeo.rotateX(-Math.PI / 2);
+  }
+  const reefOuterFoamMat = !dream ? (foamMat.clone()) : undefined;
+  const reefOuterFoam = !dream ? (new THREE.Mesh(reefOuterFoamGeo, reefOuterFoamMat)) : undefined;
+  if (!dream) {
+    reefOuterFoam.position.set(0, 0.11, 0);
+    mysteryReefGroup.add(reefOuterFoam);
+  }
 
   // 暗紫灰低多邊形神秘礁岩基座與尖峰群（規模放大 1.65 倍，宏偉全場核心）
-  const reefRockMat = new THREE.MeshStandardMaterial({
+  const reefRockMat = !dream ? (new THREE.MeshStandardMaterial({
     color: 0x2f324b,
     roughness: 0.82,
     metalness: 0.15,
     flatShading: true
-  });
-  const reefDarkMat = new THREE.MeshStandardMaterial({
+  })) : undefined;
+  const reefDarkMat = dream ? (new THREE.MeshStandardMaterial({
+    color: 0x111b28,
+    roughness: 0.88,
+    flatShading: true
+  })) : (new THREE.MeshStandardMaterial({
     color: 0x1f2235,
     roughness: 0.88,
     flatShading: true
-  });
+  }));
 
   const reefBase = new THREE.Mesh(
     createRoundedCylinderGeometry(20.1, 22.8, 5.6, 1.15, 18),
@@ -5869,52 +6369,78 @@
   reefBase.position.y = 2.8;
   reefBase.castShadow = true;
   reefBase.receiveShadow = true;
-  mysteryReefGroup.add(reefBase);
+  if (!dream) {
+    mysteryReefGroup.add(reefBase);
+  }
 
-  // 【中央聖殿點擊碰撞體同步放大 1.65 倍】：覆蓋全高度立體柱狀（半徑 23.5，高度 39.6，中心 y=19.8）
-  const reefHitGeo = new THREE.CylinderGeometry(23.5, 25.5, 39.6, 18);
+  const reefHitGeo = dream ? (new THREE.CylinderGeometry(20, 22.8, 39.6, 18)) : (new THREE.CylinderGeometry(23.5, 25.5, 39.6, 18));
   const reefHitMesh = new THREE.Mesh(reefHitGeo, new THREE.MeshBasicMaterial({ visible: false }));
   reefHitMesh.position.y = 19.8;
   reefHitMesh.userData = { isSanctuary: true };
-  mysteryReefGroup.add(reefHitMesh);
+  if (dream) {
+    reefTerrain.add(reefHitMesh);
+  } else {
+    mysteryReefGroup.add(reefHitMesh);
+  }
 
-  // [A] 封印階段尖峰岩群（放大 1.65 倍）
   const sealedReefSubgroup = new THREE.Group();
   sealedReefSubgroup.name = "sealedReefSubgroup";
-  mysteryReefGroup.add(sealedReefSubgroup);
+  if (dream) {
+    reefTerrain.add(sealedReefSubgroup);
+    sealedReefSubgroup.add(reefBase);
+  }
+  const gateGold = dream ? (buildSealedRuins(sealedReefSubgroup)) : undefined;
+  if (!dream) {
+    mysteryReefGroup.add(sealedReefSubgroup);
+  }
 
-  const spireSpecs = [
+  const spireSpecs = !dream ? ([
     { r: 8.6, h: 28.8, x: 0, z: 0, rotZ: 0.04 },
     { r: 6.2, h: 22.2, x: -7.4, z: 4.3, rotZ: -0.15 },
     { r: 5.9, h: 21.1, x: 7.9, z: 3.3, rotZ: 0.14 },
     { r: 5.6, h: 18.9, x: -4.9, z: -7.2, rotZ: 0.12 },
     { r: 6.2, h: 21.7, x: 5.6, z: -6.6, rotZ: -0.13 }
-  ];
-  spireSpecs.forEach((sp) => {
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(sp.r, sp.h, 6), reefRockMat);
-    spire.position.set(sp.x, sp.h / 2 + 1.2, sp.z);
-    spire.rotation.z = sp.rotZ;
-    spire.castShadow = true;
-    spire.receiveShadow = true;
-    sealedReefSubgroup.add(spire);
-  });
+  ]) : undefined;
+  if (!dream) {
+    spireSpecs.forEach((sp) => {
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(sp.r, sp.h, 6), reefRockMat);
+      spire.position.set(sp.x, sp.h / 2 + 1.2, sp.z);
+      spire.rotation.z = sp.rotZ;
+      spire.castShadow = true;
+      spire.receiveShadow = true;
+      sealedReefSubgroup.add(spire);
+    });
+  }
 
-  // [B] 周圍 7 根封印石柱（位於下層宏偉台地 surface y=3.4，半徑 9.8）
+  // 每根石柱對應一座主島，能量沿著刻紋流向遺跡。
   const sealPillarsGroup = new THREE.Group();
   sealPillarsGroup.name = "sealPillarsGroup";
-  mysteryReefGroup.add(sealPillarsGroup);
+  if (dream) {
+    reefTerrain.add(sealPillarsGroup);
+  } else {
+    mysteryReefGroup.add(sealPillarsGroup);
+  }
 
-  const pillarStoneMat = new THREE.MeshStandardMaterial({
+  const pillarStoneMat = dream ? (new THREE.MeshStandardMaterial({
+    color: 0x354457,
+    roughness: 0.75,
+    metalness: 0.12,
+    flatShading: true
+  })) : (new THREE.MeshStandardMaterial({
     color: 0x4a5568,
     roughness: 0.75,
     metalness: 0.12,
     flatShading: true
-  });
-  const pillarCapMat = new THREE.MeshStandardMaterial({
+  }));
+  const pillarCapMat = dream ? (new THREE.MeshStandardMaterial({
+    color: 0xbd9258,
+    roughness: 0.65,
+    flatShading: true
+  })) : (new THREE.MeshStandardMaterial({
     color: 0x718096,
     roughness: 0.65,
     flatShading: true
-  });
+  }));
   const pillarHaloGeo = new THREE.RingGeometry(0.7, 1.15, 18);
   pillarHaloGeo.rotateX(-Math.PI / 2);
 
@@ -5929,6 +6455,9 @@
     const pillarHolder = new THREE.Group();
     pillarHolder.position.set(px, 5.6, pz);
     pillarHolder.rotation.y = -pAngle;
+    if (dream) {
+      pillarHolder.scale.set(1.5, 1.4, 1.5);
+    }
 
     // 石柱基座、柱身與柱頭
     const pBase = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.82, 0.45, 6), pillarStoneMat);
@@ -5947,7 +6476,7 @@
     pillarHolder.add(pCap);
 
     // 柱身專屬色彩符文環與柱頂寶石
-    const islColor = new THREE.Color(isl.color || "#ffd166");
+    const islColor = dream ? (new THREE.Color(isl.color || "#ffd166").convertSRGBToLinear()) : (new THREE.Color(isl.color || "#ffd166"));
     const runeBandMat = new THREE.MeshStandardMaterial({
       color: 0x2d3748,
       emissive: 0x000000,
@@ -5958,6 +6487,17 @@
     const runeBand = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.52, 0.44, 6), runeBandMat);
     runeBand.position.y = 1.62;
     pillarHolder.add(runeBand);
+    const inlay = dream ? (new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.05, 0.28), runeBandMat)) : undefined;
+    if (dream) {
+      inlay.position.set(-3.4, 0.03, 0);
+      pillarHolder.add(inlay);
+    }
+    const glyph = dream ? (new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.08, 0.84), runeBandMat)) : undefined;
+    if (dream) {
+      glyph.position.set(-1.8, 0.04, 0);
+      glyph.rotation.y = Math.PI / 4;
+      pillarHolder.add(glyph);
+    }
 
     const gemMat = new THREE.MeshStandardMaterial({
       color: 0x3b4252,
@@ -5967,9 +6507,13 @@
       metalness: 0.2,
       flatShading: true
     });
-    const gemMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), gemMat);
+    const gemMesh = dream ? (new THREE.Mesh(new THREE.OctahedronGeometry(0.69, 0), gemMat)) : (new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), gemMat));
     gemMesh.scale.set(0.85, 1.35, 0.85);
-    gemMesh.position.y = 3.42;
+    if (dream) {
+      gemMesh.position.y = 3.75;
+    } else {
+      gemMesh.position.y = 3.42;
+    }
     gemMesh.castShadow = true;
     pillarHolder.add(gemMesh);
 
@@ -6404,9 +6948,9 @@
    * 7b. 終局高空聖殿：【天穹試煉浮島 (Aether Citadel)】＋ Q 版四階段建築進化系統 (Lv.0 ~ Lv.3)
    *     - 100% 沿用七大島嶼「Q 版 Low-Poly 生態微縮景觀」材質與色票（flatShading: true）
    *     - 嚴格遵守零 PointLight / 零即時陰影光源：全發光使用 emissive + AdditiveBlending + Canvas 2D 漸層貼圖
-   *     - 座標固定於中央海域高空 (14, 19.5, -25)，與七大島及中央聖殿互不碰撞
+   *     - 位於數位公民島東側上空，與七大島及中央聖殿互不碰撞
    * ============================================================ */
-  const CITADEL_BASE_POS = { x: 14, y: 19.5, z: -25 };
+  const CITADEL_BASE_POS = dream ? ({ x: 61, y: 19.5, z: -24 }) : ({ x: 14, y: 19.5, z: -25 });
   const CITADEL_CHALLENGE_KEYS = [
     "dojo:fsm",
     "dojo:dag",
@@ -8599,7 +9143,11 @@
   const landmarkRingR = 24.0;
   const landmarkRoot = new THREE.Group();
   landmarkRoot.name = "reefLandmarks";
-  mysteryReefGroup.add(landmarkRoot);
+  if (dream) {
+    reefTerrain.add(landmarkRoot);
+  } else {
+    mysteryReefGroup.add(landmarkRoot);
+  }
 
   const lmPlatGeo = new THREE.CylinderGeometry(1.45, 1.3, 0.32, 10);
   const lmUnderGeo = new THREE.ConeGeometry(1.25, 1.4, 8);
@@ -8868,19 +9416,25 @@
 
   const isletSandGeo = createRoundedCylinderGeometry(3.6, 4.2, 1.3, 0.35, 12);
   const isletTurfGeo = createRoundedCylinderGeometry(3.1, 3.45, 0.8, 0.35, 12);
-  const isletShallowGeo = new THREE.RingGeometry(3.9, 6.3, 28);
-  isletShallowGeo.rotateX(-Math.PI / 2);
-  const isletFoamGeo = new THREE.RingGeometry(4.2, 4.8, 28);
-  isletFoamGeo.rotateX(-Math.PI / 2);
-
+  const isletShallowGeo = !dream ? (new THREE.RingGeometry(3.9, 6.3, 28)) : undefined;
+  if (!dream) {
+    isletShallowGeo.rotateX(-Math.PI / 2);
+  }
+  const isletFoamGeo = !dream ? (new THREE.RingGeometry(4.2, 4.8, 28)) : undefined;
+  if (!dream) {
+    isletFoamGeo.rotateX(-Math.PI / 2);
+  }
   // 量子沙漏咖啡島專用雙層圓弧階梯台地幾何
   const cafeSandGeo = createRoundedCylinderGeometry(4.35, 4.95, 1.2, 0.35, 16);
   const cafeTurfGeo = createRoundedCylinderGeometry(3.55, 3.9, 0.9, 0.32, 16);
-  const cafeShallowGeo = new THREE.RingGeometry(4.7, 7.1, 28);
-  cafeShallowGeo.rotateX(-Math.PI / 2);
-  const cafeFoamGeo = new THREE.RingGeometry(4.95, 5.6, 28);
-  cafeFoamGeo.rotateX(-Math.PI / 2);
-
+  const cafeShallowGeo = !dream ? (new THREE.RingGeometry(4.7, 7.1, 28)) : undefined;
+  if (!dream) {
+    cafeShallowGeo.rotateX(-Math.PI / 2);
+  }
+  const cafeFoamGeo = !dream ? (new THREE.RingGeometry(4.95, 5.6, 28)) : undefined;
+  if (!dream) {
+    cafeFoamGeo.rotateX(-Math.PI / 2);
+  }
   const isletSandMat = LM(0xf6dfa4);
   const isletTurfMat = LM(0x7fd88a);
   const isletTreeSpots = [];
@@ -9052,8 +9606,12 @@
     npcIsletGroup.add(g);
 
     const isCafe = spec.id === "quantum-cafe";
-    mk(isCafe ? cafeShallowGeo : isletShallowGeo, shallowLagoonMat, 0, 0.08, 0, g);
-    mk(isCafe ? cafeFoamGeo : isletFoamGeo, foamMat, 0, 0.13, 0, g);
+    if (dream) {
+      shores.add(g, isCafe ? 4.88 : 4.12, pos.x);
+    } else {
+      mk(isCafe ? cafeShallowGeo : isletShallowGeo, shallowLagoonMat, 0, 0.08, 0, g);
+      mk(isCafe ? cafeFoamGeo : isletFoamGeo, foamMat, 0, 0.13, 0, g);
+    }
 
     const sand = mk(
       isCafe ? cafeSandGeo : isletSandGeo,
@@ -10287,8 +10845,6 @@
     for (let i = 0; i < expansionAnims.length; i++) expansionAnims[i](t, dt);
   }
 
-
-
   // 低多邊形慶祝彩帶粒子群 (Low-poly Celebration Confetti)
   const confettiGroup = new THREE.Group();
   confettiGroup.name = "confettiGroup";
@@ -10507,31 +11063,62 @@
     depthWrite: false
   });
   const mistClouds = [];
-  for (let i = 0; i < 18; i++) {
-    const mAngle = (i / 18) * Math.PI * 2;
-    const mRadius = (2.8 + (i % 3) * 1.45) * 1.65;
-    const mSize = (1.15 + (i % 4) * 0.32) * 1.5;
-    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(mSize, 1), mistMat);
-    const my = 2.4 + (i % 3) * 1.6;
-    puff.position.set(Math.cos(mAngle) * mRadius, my, Math.sin(mAngle) * mRadius);
-    puff.scale.set(1.35, 0.72, 1.15);
-    mistGroup.add(puff);
-    mistClouds.push({
-      mesh: puff,
-      angle: mAngle,
-      radius: mRadius,
-      baseY: my,
-      speed: 0.18 + (i % 3) * 0.06,
-      phase: i * 0.6
-    });
+  if (dream) {
+    for (let i = 0; i < 12; i++) {
+      const mAngle = (i / 12) * Math.PI * 2;
+      const mRadius = 10 + (i % 3) * 1.2;
+      const mSize = (1.15 + (i % 4) * 0.32) * 1.5;
+      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(mSize, 1), mistMat);
+      const my = 6.1 + (i % 3) * 1.35;
+      puff.position.set(Math.cos(mAngle) * mRadius, my, Math.sin(mAngle) * mRadius);
+      puff.scale.set(0.8, 0.24, 1.75);
+      mistGroup.add(puff);
+      mistClouds.push({
+        mesh: puff,
+        angle: mAngle,
+        radius: mRadius,
+        baseY: my,
+        speed: 0.06 + (i % 3) * 0.025,
+        phase: i * 0.6
+      });
+    }
+    reefTerrain.add(mistGroup);
+  } else {
+    for (let i = 0; i < 18; i++) {
+      const mAngle = (i / 18) * Math.PI * 2;
+      const mRadius = (2.8 + (i % 3) * 1.45) * 1.65;
+      const mSize = (1.15 + (i % 4) * 0.32) * 1.5;
+      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(mSize, 1), mistMat);
+      const my = 2.4 + (i % 3) * 1.6;
+      puff.position.set(Math.cos(mAngle) * mRadius, my, Math.sin(mAngle) * mRadius);
+      puff.scale.set(1.35, 0.72, 1.15);
+      mistGroup.add(puff);
+      mistClouds.push({
+        mesh: puff,
+        angle: mAngle,
+        radius: mRadius,
+        baseY: my,
+        speed: 0.18 + (i % 3) * 0.06,
+        phase: i * 0.6
+      });
+    }
+    mysteryReefGroup.add(mistGroup);
   }
-  mysteryReefGroup.add(mistGroup);
 
   const reefLabel = createLabelSprite("🔒", "迷霧神秘礁岩", "尚未解鎖 · 隱藏海域", "#9aa8c7", true);
   reefLabel.position.set(0, 14.5, 0);
   mysteryReefGroup.add(reefLabel);
 
-  const sanctuaryState = {
+  const sanctuaryState = dream ? ({
+    unlocked: false,
+    awakeningActive: false,
+    awakeningStart: 0,
+    awakeningDuration: 2.5,
+    mistDispersion: 0,
+    litCount: 0,
+    confettiActiveUntil: 0,
+    pendingAwakeningReplay: false
+  }) : ({
     unlocked: false,
     awakeningActive: false,
     awakeningStart: 0,
@@ -10539,7 +11126,7 @@
     mistDispersion: 0,
     confettiActiveUntil: 0,
     pendingAwakeningReplay: false
-  };
+  });
 
   /* ============================================================
    * 4. 夜間星空與微閃星光粒子 + 低多邊形飄動白雲 + 拍翅盤旋海鷗
@@ -10558,7 +11145,7 @@
     return new THREE.CanvasTexture(c);
   }
 
-  // 增加粒子密度（540 顆）並將 size 縮小至原本 18 的 1/3（size = 6），支援獨立微閃效果
+  // 低空螢火蟲和高空星光共用一組粒子，各自漂浮與明滅。
   const fireflyCount = 540;
   const fireflyGeo = new THREE.BufferGeometry();
   const fireflyPositions = new Float32Array(fireflyCount * 3);
@@ -10605,7 +11192,17 @@
   fireflyGeo.setAttribute("position", new THREE.BufferAttribute(fireflyPositions, 3));
   fireflyGeo.setAttribute("color", new THREE.BufferAttribute(fireflyColors, 3));
 
-  const fireflyMat = new THREE.PointsMaterial({
+  const fireflyMat = dream ? (new THREE.PointsMaterial({
+    size: 1.35,
+    sizeAttenuation: true,
+    fog: false,
+    toneMapped: false,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  })) : (new THREE.PointsMaterial({
     size: 1.35, // 放大 3 倍 (0.45 x 3)，星點清晰明亮
     sizeAttenuation: true,
     map: createFireflyTexture(),
@@ -10614,16 +11211,39 @@
     opacity: 0,
     depthWrite: false,
     blending: THREE.AdditiveBlending
-  });
+  }));
 
+  // 在同一次繪製完成大小分層，僅最亮的高空星有十字星芒。
+  const starScale = dream ? (new Float32Array(fireflyCount)) : undefined;
+  if (dream) {
+    for (let i = 0; i < fireflyCount; i++) {
+      starScale[i] = i < 220 ? 1.3 : i % 9 === 0 ? 4.6 : i % 3 === 0 ? 2.3 : 1.25;
+    }
+    fireflyGeo.setAttribute("starScale", new THREE.BufferAttribute(starScale, 1));
+    fireflyMat.onBeforeCompile = shader => {
+      shader.vertexShader = "attribute float starScale; varying float rays;\n" +
+        shader.vertexShader.replace("#include <logdepthbuf_vertex>", `
+          gl_PointSize = min(gl_PointSize * starScale, 28. * starScale / 4.6);
+          rays = step(4., starScale);
+          #include <logdepthbuf_vertex>`);
+      shader.fragmentShader = "varying float rays;\n" +
+        shader.fragmentShader.replace("#include <map_particle_fragment>", `
+          vec2 p = abs(gl_PointCoord - .5) * 2.;
+          float r = length(p);
+          float halo = .34 * exp(-3.9*r);
+          float flare = rays * exp(-22.*min(p.x,p.y)) * (1. - smoothstep(.05,.91,r));
+          float core = 1. - smoothstep(.04, mix(.52,.21,rays),r);
+          diffuseColor.a *= min(1., core + halo + flare) * (1. - smoothstep(.88,1.,r));`);
+    };
+  }
   const fireflyPoints = new THREE.Points(fireflyGeo, fireflyMat);
   fireflyPoints.visible = false;
   scene.add(fireflyPoints);
 
   // =========================================================================
-  // 2.6b 七大主島樹林螢火蟲群 (35 顆暖黃綠色呼吸微粒，夜晚緩慢漂浮)
+  // 2.6b 七大主島樹林螢火蟲群 (暖黃綠色呼吸微粒，夜晚緩慢漂浮)
   // =========================================================================
-  const GROVE_FIREFLIES_PER_ISLAND = 5;
+  const GROVE_FIREFLIES_PER_ISLAND = dream ? (Math.min(initWidth, initHeight) < 600 ? 5 : 9) : (5);
   const groveCount = Math.max(1, islandRecords.length) * GROVE_FIREFLIES_PER_ISLAND;
   const grovePositions = new Float32Array(groveCount * 3);
   const groveColors = new Float32Array(groveCount * 3);
@@ -10726,7 +11346,17 @@
   // 4b. 5 朵低多邊形緩慢飄動的白雲 (Low-poly Drifting Clouds)
   const skyCloudsGroup = new THREE.Group();
   scene.add(skyCloudsGroup);
-  const cloudMat = new THREE.MeshStandardMaterial({
+  const cloudMat = dream ? (new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xd8eeff,
+    emissiveIntensity: 0.18,
+    roughness: 0.85,
+    metalness: 0.02,
+    flatShading: true,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.87
+  })) : (new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xd8eeff,
     emissiveIntensity: 0.18,
@@ -10735,7 +11365,7 @@
     flatShading: true,
     transparent: true,
     opacity: 0.94
-  });
+  }));
 
   function createLowPolyCloud(scale = 1) {
     const grp = new THREE.Group();
@@ -10752,14 +11382,24 @@
       mesh.position.set(p.x, p.y, p.z);
       mesh.scale.set(p.sx, p.sy, p.sz);
       mesh.rotation.set(idx * 0.4, idx * 0.7, idx * 0.3);
-      mesh.castShadow = true;
-      mesh.receiveShadow = false;
+      if (!dream) {
+        mesh.castShadow = true;
+        mesh.receiveShadow = false;
+      }
       grp.add(mesh);
     });
     grp.scale.setScalar(scale);
     return grp;
   }
 
+  // 雲影以柔邊投影帶過，避免雲塊把小島的可操作區蓋成深色。
+  const shadeGeo = dream ? (new THREE.PlaneGeometry(16, 10)) : undefined;
+  if (dream) {
+    shadeGeo.rotateX(-Math.PI / 2);
+  }
+  const shadeMat = dream ? (new THREE.MeshBasicMaterial({
+    map: radialGlowTex, color: 0x032043, transparent: true, depthWrite: false, opacity: 0.22
+  })) : undefined;
   const driftingClouds = [];
   const cloudInitSpecs = [
     { x: -38, y: 17.5, z: -28, scale: 1.25, speed: 0.75, phase: 0.2 },
@@ -10773,13 +11413,26 @@
     cloudMesh.position.set(spec.x, spec.y, spec.z);
     cloudMesh.rotation.y = (i * 0.55) - 0.3;
     skyCloudsGroup.add(cloudMesh);
-    driftingClouds.push({
-      mesh: cloudMesh,
-      baseY: spec.y,
-      baseZ: spec.z,
-      speed: spec.speed,
-      phase: spec.phase
-    });
+    const shade = dream ? (new THREE.Mesh(shadeGeo, shadeMat)) : undefined;
+    if (dream) {
+      scene.add(shade);
+      driftingClouds.push({
+        mesh: cloudMesh, shade,
+        baseY: spec.y,
+        baseZ: spec.z,
+        speed: spec.speed,
+        phase: spec.phase
+      });
+    }
+    if (!dream) {
+      driftingClouds.push({
+        mesh: cloudMesh,
+        baseY: spec.y,
+        baseZ: spec.z,
+        speed: spec.speed,
+        phase: spec.phase
+      });
+    }
   });
 
   // 4c. 空中拍翅盤旋的低多邊形海鷗 (Low-poly Flapping Seagulls)
@@ -11103,7 +11756,7 @@
 
   const seaSlateRockMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, flatShading: true });
   const seaDarkRockMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9, flatShading: true });
-  const seaReefClusters = [];
+  const seaReefClusters = !dream ? ([]) : undefined;
 
   // 1) 4 處海中低多邊形礁石群（深灰石塊 + 淺灘環 + 呼吸小碎浪）
   const reefClusterCoords = [
@@ -11116,19 +11769,31 @@
   reefClusterCoords.forEach((rc, idx) => {
     const grp = new THREE.Group();
     grp.position.set(rc.x, 0, rc.z);
+    if (dream) {
 
-    const shGeo = new THREE.RingGeometry(0.9, 2.25, 18);
-    shGeo.rotateX(-Math.PI / 2);
-    const shMesh = new THREE.Mesh(shGeo, shallowLagoonMat);
-    shMesh.position.y = 0.07;
-    grp.add(shMesh);
+      shores.add(grp, 1.22, rc.phase);
+    }
 
-    const surfGeo = new THREE.RingGeometry(1.75, 2.15, 20);
-    surfGeo.rotateX(-Math.PI / 2);
-    const surfMat = foamMat.clone();
-    const surfRing = new THREE.Mesh(surfGeo, surfMat);
-    surfRing.position.y = 0.12;
-    grp.add(surfRing);
+    const shGeo = !dream ? (new THREE.RingGeometry(0.9, 2.25, 18)) : undefined;
+    if (!dream) {
+      shGeo.rotateX(-Math.PI / 2);
+    }
+    const shMesh = !dream ? (new THREE.Mesh(shGeo, shallowLagoonMat)) : undefined;
+    if (!dream) {
+      shMesh.position.y = 0.07;
+      grp.add(shMesh);
+    }
+
+    const surfGeo = !dream ? (new THREE.RingGeometry(1.75, 2.15, 20)) : undefined;
+    if (!dream) {
+      surfGeo.rotateX(-Math.PI / 2);
+    }
+    const surfMat = !dream ? (foamMat.clone()) : undefined;
+    const surfRing = !dream ? (new THREE.Mesh(surfGeo, surfMat)) : undefined;
+    if (!dream) {
+      surfRing.position.y = 0.12;
+      grp.add(surfRing);
+    }
 
     const rockSpecs = [
       { x: 0, z: 0, r: 0.78, sy: 1.45, mat: seaSlateRockMat },
@@ -11148,7 +11813,9 @@
 
     grp.scale.setScalar(rc.scale);
     seaAdventureGroup.add(grp);
-    seaReefClusters.push({ group: grp, surfRing, surfMat, phase: rc.phase });
+    if (!dream) {
+      seaReefClusters.push({ group: grp, surfRing, surfMat, phase: rc.phase });
+    }
   });
 
   // 2) 2 座無人微型沙洲（迷你黃沙小丘 + 單棵小棕櫚樹 + 寶箱；共用幾何體與材質池）
@@ -11251,19 +11918,31 @@
     const grp = new THREE.Group();
     grp.position.set(sb.x, 0, sb.z);
     grp.rotation.y = sb.rotY;
+    if (dream) {
 
-    const shGeo = new THREE.RingGeometry(1.6, 3.65, 24);
-    shGeo.rotateX(-Math.PI / 2);
-    const shRing = new THREE.Mesh(shGeo, shallowLagoonMat);
-    shRing.position.y = 0.075;
-    grp.add(shRing);
+      shores.add(grp, 2.24, sb.phase);
+    }
 
-    const surfGeo = new THREE.RingGeometry(3.35, 3.78, 24);
-    surfGeo.rotateX(-Math.PI / 2);
-    const surfMat = foamMat.clone();
-    const surfRing = new THREE.Mesh(surfGeo, surfMat);
-    surfRing.position.y = 0.11;
-    grp.add(surfRing);
+    const shGeo = !dream ? (new THREE.RingGeometry(1.6, 3.65, 24)) : undefined;
+    if (!dream) {
+      shGeo.rotateX(-Math.PI / 2);
+    }
+    const shRing = !dream ? (new THREE.Mesh(shGeo, shallowLagoonMat)) : undefined;
+    if (!dream) {
+      shRing.position.y = 0.075;
+      grp.add(shRing);
+    }
+
+    const surfGeo = !dream ? (new THREE.RingGeometry(3.35, 3.78, 24)) : undefined;
+    if (!dream) {
+      surfGeo.rotateX(-Math.PI / 2);
+    }
+    const surfMat = !dream ? (foamMat.clone()) : undefined;
+    const surfRing = !dream ? (new THREE.Mesh(surfGeo, surfMat)) : undefined;
+    if (!dream) {
+      surfRing.position.y = 0.11;
+      grp.add(surfRing);
+    }
 
     // 迷你黃沙小丘
     const moundGeo = createRoundedCylinderGeometry(1.85, 2.35, 0.85, 0.28, 12);
@@ -11286,7 +11965,9 @@
 
     grp.scale.setScalar(sb.scale);
     seaAdventureGroup.add(grp);
-    seaReefClusters.push({ group: grp, surfRing, surfMat, phase: sb.phase });
+    if (!dream) {
+      seaReefClusters.push({ group: grp, surfRing, surfMat, phase: sb.phase });
+    }
   });
 
   // 3) 數個在海面上隨水波緩慢旋轉漂浮的木桶與漂流木
@@ -13340,7 +14021,11 @@
       return;
     }
     if (typeof window.openIsland === "function") {
-      window.openIsland(islandId, tab || "標準", unitKey || null);
+      if (dream) {
+        window.openIsland(islandId, tab || undefined, unitKey || null);
+      } else {
+        window.openIsland(islandId, tab || "標準", unitKey || null);
+      }
       return;
     }
     const svgIsland = document.querySelector(`#map .island[data-id="${islandId}"]`);
@@ -13736,7 +14421,11 @@
   function updateNpcBubbleScreenPosition() {
     if (!activeBubbleNpc || !npcSpeechBubbleEl.classList.contains("show")) return;
     tempProjVec.copy(activeBubbleNpc.root.position);
-    tempProjVec.y += 2.25;
+    if (dream) {
+      tempProjVec.y += activeBubbleNpc.root.scale.y * 1.73;
+    } else {
+      tempProjVec.y += 2.25;
+    }
     tempProjVec.project(camera);
 
     const rect = renderer.domElement.getBoundingClientRect();
@@ -13764,6 +14453,9 @@
     const quotes = Array.isArray(npc.quotes) && npc.quotes.length ? npc.quotes : ["歡迎來到資訊課程島！"];
     const quoteText = quotes[npc.quoteCursor % quotes.length];
     npc.quoteCursor = (npc.quoteCursor + 1) % quotes.length;
+    if (dream) {
+      if (npc.animRefs.face) npc.animRefs.face.next();
+    }
 
     npcSpeechBubbleEl.style.setProperty("--npc-accent", npc.color || "#4fb3ff");
     npcSpeechBubbleEl.innerHTML = `
@@ -13800,6 +14492,11 @@
       npc.greetStart = now;
       npc.greetDuration = 1.15;
       if (npc.exclSprite) npc.exclSprite.visible = true;
+    }
+    if (dream) {
+      for (const buddy of islandBuddies) {
+        if (buddy.islandIndex === islandIdx) buddy.greetStart = now;
+      }
     }
     islandCritters.forEach((cr) => {
       if (cr.islandIndex === islandIdx) {
@@ -13880,20 +14577,44 @@
     for (let i = 0; i < npcHits.length; i++) {
       const obj = npcHits[i].object;
       if (obj.type === "Sprite") continue;
+      if (dream) {
+        if (!obj.visible || !obj.parent.visible) continue;
+      }
       const npc = findGuardianNPCFromHit(obj);
-      if (npc) {
-        return { type: "npc", npc };
+      if (dream) {
+        if (npc && (sanctuaryState.unlocked || !islandRecords[npc.index].dimmed)) {
+          return { type: "npc", npc };
+        }
+      } else {
+        if (npc) {
+          return { type: "npc", npc };
+        }
       }
     }
 
-    // 海鷗的趣味點擊物件由海洋模組提供，不改變島嶼的既有點擊區。
+    // 名牌疊在場景最前方，直接使用畫面上的範圍，避免飛過的海鷗或其他島嶼搶走點擊。
+    const px = dream ? ((pointerNDC.x + 1) * labelViewport.width * 0.5) : undefined;
+    const py = dream ? ((1 - pointerNDC.y) * labelViewport.height * 0.5) : undefined;
+    if (dream) {
+      for (const label of mapLabels) {
+        if (!label.main || !label.sprite.visible || label.main.dimmed) continue;
+        if (Math.abs(px - label.x) <= label.size * 0.46 && Math.abs(py - label.y) <= label.size * 0.14) {
+          return { type: "island", rec: label.main };
+        }
+      }
+    }
+
     const playful = oceanEnv?.pickPlayfulTarget?.(raycaster);
 
     // 2. 偵測天穹試煉浮島（含解封後之島下光束與懸空星階）、7 大主課程島嶼、中央聖殿島與 7 座主題 NPC 島
     const pickRoots = citadelAscensionGroup.visible
       ? [aetherCitadelGroup, citadelAscensionGroup, ...islandsGroup.children, mysteryReefGroup, ...npcIsletGroup.children]
       : [aetherCitadelGroup, ...islandsGroup.children, mysteryReefGroup, ...npcIsletGroup.children];
-    const hits = raycaster.intersectObjects(pickRoots, true);
+    // r128 射線會穿過隱藏群組。排除尚未解封的聖殿與收起的標籤，避免擋住後方島嶼。
+    const hits = dream ? (raycaster.intersectObjects(pickRoots, true).filter(({ object }) => {
+      for (let node = object; node; node = node.parent) if (!node.visible) return false;
+      return true;
+    })) : (raycaster.intersectObjects(pickRoots, true));
     if (playful && (!hits.length || playful.distance < hits[0].distance)) {
       return { type: "playful", target: playful };
     }
@@ -13911,6 +14632,10 @@
       const rec = findIslandRecordFromHit(obj);
       if (rec) {
         if (rec.dimmed) continue; // 不符合年級篩選的島嶼暫停互動
+        const play = dream ? (rec.life.pick(raycaster)) : undefined;
+        if (dream) {
+          if (play) return { type: "islandLife", play };
+        }
         return { type: "island", rec };
       }
       const npcRec = findNpcIslandRecordFromHit(obj);
@@ -13963,16 +14688,22 @@
     cameraFocusState.fromCamPos.copy(camera.position);
     cameraFocusState.fromTarget.copy(controls.target);
 
-    // 目標島嶼視覺中心 (中層台地 y≈3.04 與頂層高台 y≈5.08 之間，約 y=3.8)
-    const targetCenter = new THREE.Vector3(rec.group.position.x, 3.8, rec.group.position.z);
+    // 留出上方的島名與山頂旗幟，以及下方的碼頭。
+    const targetCenter = dream ? (new THREE.Vector3(rec.group.position.x, 5, rec.group.position.z)) : (new THREE.Vector3(rec.group.position.x, 3.8, rec.group.position.z));
     cameraFocusState.toTarget.copy(targetCenter);
+    if (dream) {
 
-    // 相機滑翔至該島斜上方約 45 度（特寫視角適度後退適應 1.4 倍放大建築）
-    cameraFocusState.toCamPos.set(
-      targetCenter.x,
-      targetCenter.y + 22.0,
-      targetCenter.z + 23.5
-    );
+      cameraFocusState.toCamPos.set(0, 22, 23.5)
+        .setLength(Math.max(41, 43 / camera.aspect)).add(targetCenter);
+    } else {
+
+      // 相機滑翔至該島斜上方約 45 度（特寫視角適度後退適應 1.4 倍放大建築）
+      cameraFocusState.toCamPos.set(
+        targetCenter.x,
+        targetCenter.y + 22.0,
+        targetCenter.z + 23.5
+      );
+    }
 
     cameraFocusState.isFocused = true;
     cameraFocusState.focusedIslandId = rec.id;
@@ -14003,9 +14734,16 @@
     cameraFocusState.fromCamPos.copy(camera.position);
     cameraFocusState.fromTarget.copy(controls.target);
 
-    const targetCenter = new THREE.Vector3(0, 14.0, 0);
+    const targetCenter = dream ? (new THREE.Vector3(0, sanctuaryState.unlocked ? 14 : 5.8, 0)) : (new THREE.Vector3(0, 14.0, 0));
     cameraFocusState.toTarget.copy(targetCenter);
-    cameraFocusState.toCamPos.set(0, targetCenter.y + 28.0, 32.0);
+    const width = dream ? (sanctuaryState.unlocked ? 72 : 51) : undefined;
+    if (dream) {
+      cameraFocusState.toCamPos.set(0, 0.64, 0.8)
+        .setLength(Math.max(width, width / camera.aspect)).add(targetCenter);
+    }
+    if (!dream) {
+      cameraFocusState.toCamPos.set(0, targetCenter.y + 28.0, 32.0);
+    }
 
     cameraFocusState.isFocused = true;
     cameraFocusState.focusedIslandId = "sanctuary";
@@ -14158,7 +14896,7 @@
       e.stopPropagation();
       void openAetherCitadelLazy();
     });
-    const isMobileViewport = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 767px)").matches;
+    const isMobileViewport = dream ? (!!resetCamBtn.closest(".mobile-tools-panel")) : (typeof window.matchMedia === "function" && window.matchMedia("(max-width: 767px)").matches);
     const viewChipsEl = document.getElementById("viewChips");
     const mobileUserActionsEl = document.querySelector(".mobile-user-actions");
     const fallbackControlsWrap = cameraResetBtnEl ? cameraResetBtnEl.parentElement : null;
@@ -14226,10 +14964,21 @@
       if (hint) hint.textContent = "😊 開心地跳起來！再點我還能換一句話。";
       return;
     }
+    if (dream) {
+
+      if (picked.type === "islandLife") {
+        hideNpcSpeechBubble();
+        picked.play(clock.getElapsedTime());
+        return;
+      }
+    }
 
     if (picked.type === "playful") {
       if (picked.target.type === "gull") oceanEnv?.triggerGullFall?.(picked.target.index);
       if (picked.target.type === "duck") oceanEnv?.tapDuck?.();
+      if (dream) {
+        if (picked.target.type === "seaFriend") picked.target.play();
+      }
       return;
     }
 
@@ -14307,14 +15056,23 @@
   const stoneDayEmissive = new THREE.Color(0xd8f3ff);
   const stoneNightEmissive = new THREE.Color(0x3b82c4);
 
+  const updateNightSea = dream ? (createNightSea(scene, islandRecords, npcIslandRecords, oceanMat, camera)) : undefined;
   function applyNightVisuals(nb, t) {
-    scene.background.copy(THEME.day.skyBg).lerp(THEME.night.skyBg, nb);
-    scene.fog.color.copy(THEME.day.fogColor).lerp(THEME.night.fogColor, nb);
+    if (dream) {
+      updateNightSea(t, nb);
+      scene.background.copy(THEME.day.fogColor).lerp(THEME.night.fogColor, nb);
+      scene.fog.color.copy(scene.background);
+    } else {
+      scene.background.copy(THEME.day.skyBg).lerp(THEME.night.skyBg, nb);
+      scene.fog.color.copy(THEME.day.fogColor).lerp(THEME.night.fogColor, nb);
+    }
 
     oceanMat.color.copy(THEME.day.waterColor).lerp(THEME.night.waterColor, nb);
     oceanMat.emissive.copy(THEME.day.waterEmissive).lerp(THEME.night.waterEmissive, nb);
     deepSeaMat.color.copy(THEME.day.deepSeaColor).lerp(THEME.night.deepSeaColor, nb);
-    shallowLagoonMat.opacity = THREE.MathUtils.lerp(0.55, 0.25, nb);
+    if (!dream) {
+      shallowLagoonMat.opacity = THREE.MathUtils.lerp(0.55, 0.25, nb);
+    }
 
     ambientLight.color.copy(THEME.day.ambientColor).lerp(THEME.night.ambientColor, nb);
     ambientLight.intensity = THREE.MathUtils.lerp(THEME.day.ambientIntensity, THEME.night.ambientIntensity, nb);
@@ -14330,17 +15088,26 @@
     rippleMat.opacity = THREE.MathUtils.lerp(THEME.day.rippleOpacity, THEME.night.rippleOpacity, nb);
     foamMat.opacity = THREE.MathUtils.lerp(THEME.day.foamOpacity, THEME.night.foamOpacity, nb);
     foamMat.color.copy(dayFoamColor).lerp(nightBlueTearsFoamColor, nb);
-    for (let i = 0; i < islandRecords.length; i++) {
-      const r = islandRecords[i];
-      if (r.innerFoamMat) r.innerFoamMat.color.copy(dayFoamColor).lerp(nightBlueTearsFoamColor, nb);
-      if (r.outerFoamMat) r.outerFoamMat.color.copy(dayFoamColor).lerp(nightBlueTearsFoamColor, nb);
+    if (dream) {
+      shores.update(t, nb);
+      gateGold.emissiveIntensity = 0.42 + 0.4 * nb + 0.1 * Math.sin(t * 2.4) + sanctuaryState.litCount * 0.08;
+    } else {
+      for (let i = 0; i < islandRecords.length; i++) {
+        const r = islandRecords[i];
+        if (r.innerFoamMat) r.innerFoamMat.color.copy(dayFoamColor).lerp(nightBlueTearsFoamColor, nb);
+        if (r.outerFoamMat) r.outerFoamMat.color.copy(dayFoamColor).lerp(nightBlueTearsFoamColor, nb);
+      }
+      reefInnerFoamMat.color.copy(dayFoamColor).lerp(nightBlueTearsFoamColor, nb);
+      reefOuterFoamMat.color.copy(dayFoamColor).lerp(nightBlueTearsFoamColor, nb);
     }
-    reefInnerFoamMat.color.copy(dayFoamColor).lerp(nightBlueTearsFoamColor, nb);
-    reefOuterFoamMat.color.copy(dayFoamColor).lerp(nightBlueTearsFoamColor, nb);
 
     mistMat.color.copy(mistDayColor).lerp(mistNightColor, nb);
     if (!sanctuaryState.awakeningActive) {
-      mistMat.opacity = THREE.MathUtils.lerp(0.56, 0.42, nb) * (1 - (sanctuaryState.mistDispersion || 0));
+      if (dream) {
+        mistMat.opacity = (0.28 - 0.10 * nb) * (1 - sanctuaryState.litCount / 9);
+      } else {
+        mistMat.opacity = THREE.MathUtils.lerp(0.56, 0.42, nb) * (1 - (sanctuaryState.mistDispersion || 0));
+      }
     }
 
     // 海島碼頭、橋燈光暈與投影水面光斑平滑連動
@@ -14363,7 +15130,14 @@
     fireflyMat.opacity = THREE.MathUtils.lerp(THEME.day.fireflyOpacity, THEME.night.fireflyOpacity, nb);
     cloudMat.color.copy(cloudDayColor).lerp(cloudNightColor, nb);
     cloudMat.emissive.copy(cloudDayEmissive).lerp(cloudNightEmissive, nb);
-    cloudMat.opacity = THREE.MathUtils.lerp(0.94, 0.68, nb);
+    const distanceFade = dream ? (THREE.MathUtils.smoothstep(camera.position.distanceTo(controls.target), 50, 142)) : undefined;
+    if (dream) {
+      cloudMat.opacity = (0.18 + 0.68 * distanceFade) * (1 - 0.27 * nb);
+      shadeMat.opacity = 0.25 - 0.18 * nb;
+    }
+    if (!dream) {
+      cloudMat.opacity = THREE.MathUtils.lerp(0.94, 0.68, nb);
+    }
 
     for (let i = 0; i < routeDashMaterials.length; i++) {
       const dMat = routeDashMaterials[i];
@@ -14428,15 +15202,50 @@
   /* ============================================================
    * 視窗尺寸調整與動畫迴圈 (正弦波動態、小人曲線移動與微粒漂浮)
    * ============================================================ */
+  let compactHud = dream ? (false) : undefined;
+  let smallScreen = dream ? (false) : undefined;
   function handleResize() {
+    if (dream) {
+      compactHud = !!resetCamBtn.closest(".mobile-tools-panel");
+    }
     const w = stage.clientWidth || mapWrap.clientWidth || window.innerWidth || 1200;
     const h = stage.clientHeight || mapWrap.clientHeight || window.innerHeight || 700;
     if (w === 0 || h === 0) return;
 
+    const wasOverview = dream ? (camera.position.distanceToSquared(defaultCamPos) < 0.01 &&
+      controls.target.distanceToSquared(defaultCamTarget) < 0.01) : undefined;
+    const wasBoarding = dream ? (camera.position.distanceToSquared(cameraIntroState.toPos) < 0.01 &&
+      controls.target.distanceToSquared(cameraIntroState.toTarget) < 0.01) : undefined;
+    if (dream) {
+      smallScreen = Math.min(w, h) < 600;
+    }
     camera.aspect = w / h;
+    if (dream) {
+      fitPanorama(camera.aspect, h);
+      controls.maxDistance = Math.max(200, defaultCamPos.distanceTo(defaultCamTarget) * 1.1);
+      if (cameraFocusState.active && !cameraFocusState.isFocused) {
+        cameraFocusState.toCamPos.copy(defaultCamPos);
+        cameraFocusState.toTarget.copy(defaultCamTarget);
+      } else if (!cameraFocusState.active && wasOverview && !wasBoarding && !cameraIntroState.active) {
+        camera.position.copy(defaultCamPos);
+        controls.target.copy(defaultCamTarget);
+        controls.update();
+      } else if (!cameraFocusState.active && (wasBoarding || cameraIntroState.active)) {
+        setBoardingView();
+        cameraIntroState.active = false;
+        camera.position.copy(cameraIntroState.toPos);
+        controls.target.copy(cameraIntroState.toTarget);
+        controls.update();
+      }
+    }
     camera.updateProjectionMatrix();
+    if (dream) {
 
-    renderer.setSize(w, h);
+      renderer.setSize(w, h, false);
+    } else {
+
+      renderer.setSize(w, h);
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   }
 
@@ -14586,7 +15395,11 @@
     sealedReefSubgroup.visible = false;
     sanctuarySubgroup.visible = true;
     mistGroup.visible = true;
-    mistMat.opacity = isNight ? 0.42 : 0.56;
+    if (dream) {
+      mistMat.opacity = isNight ? 0.18 : 0.28;
+    } else {
+      mistMat.opacity = isNight ? 0.42 : 0.56;
+    }
 
     // 中央聖殿島自海面下 -9.5 平滑升起
     mysteryReefGroup.position.y = -9.5;
@@ -14728,6 +15541,12 @@
 
     // 判斷中央聖殿島是否達成 7 島 100% 終極解鎖
     const allSevenFull = fullCount === islandRecords.length && islandRecords.length >= 7;
+    if (dream) {
+      reefTerrain.scale.setScalar(allSevenFull ? 1 : 0.7);
+      reefHitMesh.scale.y = allSevenFull ? 1 : 0.27;
+      reefHitMesh.position.y = 19.8 * reefHitMesh.scale.y;
+      sanctuaryState.litCount = fullCount;
+    }
     if (allSevenFull) {
       const wasUnlocked = sanctuaryState.unlocked;
       sanctuaryState.unlocked = true;
@@ -14780,7 +15599,11 @@
       finaleEffectsGroup.visible = false;
       confettiGroup.visible = false;
       mistGroup.visible = true;
-      mistMat.opacity = isNight ? 0.42 : 0.56;
+      if (dream) {
+        mistMat.opacity = isNight ? 0.18 : 0.28;
+      } else {
+        mistMat.opacity = isNight ? 0.42 : 0.56;
+      }
       mysteryReefGroup.position.y = 0;
       sanctuaryPointLight.intensity = 0;
 
@@ -14955,21 +15778,57 @@
     toTarget: defaultCamTarget.clone()
   };
 
+  // 直向先呈現學生目前的目標島。微縮全景按鈕仍能退回完整七島。
+  function setBoardingView() {
+    const { toPos, toTarget } = cameraIntroState;
+    toPos.copy(defaultCamPos);
+    toTarget.copy(defaultCamTarget);
+    if (camera.aspect >= 0.95) return;
+    const targetId = playerCursorState.targetId;
+    const rec = islandRecords.find(r => r.id === targetId);
+    if (rec) {
+      toTarget.copy(rec.group.position);
+      toTarget.y = 4;
+    } else if (targetId === "aetherCitadel") {
+      toTarget.copy(aetherCitadelGroup.position);
+    }
+    // 電腦探險島的側面取景讓碼頭與橋梁一起入鏡。
+    toPos.set(targetId === "sys" ? -0.32 : 0, 0.78, 0.63)
+      .setLength(Math.max(88, 46 / camera.aspect)).add(toTarget);
+  }
+
   function triggerBoardingCameraTransition() {
-    if (
-      camera.position.distanceToSquared(defaultCamPos) < 0.01 &&
-      controls.target.distanceToSquared(defaultCamTarget) < 0.01
-    ) {
-      cameraIntroState.active = false;
-      camera.position.copy(defaultCamPos);
-      controls.target.copy(defaultCamTarget);
-      controls.update();
-      return;
+    if (dream) {
+      setBoardingView();
+    }
+    const { toPos, toTarget } = dream ? (cameraIntroState) : undefined;
+    if (dream) {
+      cameraFocusState.active = false;
+      cameraFocusState.isFocused = false;
+      if (camera.position.distanceToSquared(toPos) < 0.01 &&
+          controls.target.distanceToSquared(toTarget) < 0.01) {
+        cameraIntroState.active = false;
+        return;
+      }
+    }
+    if (!dream) {
+      if (
+        camera.position.distanceToSquared(defaultCamPos) < 0.01 &&
+        controls.target.distanceToSquared(defaultCamTarget) < 0.01
+      ) {
+        cameraIntroState.active = false;
+        camera.position.copy(defaultCamPos);
+        controls.target.copy(defaultCamTarget);
+        controls.update();
+        return;
+      }
     }
     cameraIntroState.fromPos.copy(camera.position);
     cameraIntroState.fromTarget.copy(controls.target);
-    cameraIntroState.toPos.copy(defaultCamPos);
-    cameraIntroState.toTarget.copy(defaultCamTarget);
+    if (!dream) {
+      cameraIntroState.toPos.copy(defaultCamPos);
+      cameraIntroState.toTarget.copy(defaultCamTarget);
+    }
     cameraIntroState.active = true;
     cameraIntroState.startTime = clock.getElapsedTime();
   }
@@ -15037,7 +15896,7 @@
   function collectDimMaterials(rec) {
     if (rec.dimMats) return rec.dimMats;
     const skipMats = new Set([...dockBulbMaterials, ...dockWaterGlowMaterials]);
-    const skipObjs = new Set([rec.shallowRing, rec.foamRing, rec.outerFoamRing, rec.upgradeRing, rec.beaconRing]);
+    const skipObjs = dream ? (new Set([rec.upgradeRing, rec.beaconRing])) : (new Set([rec.shallowRing, rec.foamRing, rec.outerFoamRing, rec.upgradeRing, rec.beaconRing]));
     const list = [];
     rec.group.traverse((obj) => {
       if (!obj.isMesh || obj.isSprite || obj.userData.skipDimClone || skipObjs.has(obj) || obj.userData.isBeacon) return;
@@ -15114,7 +15973,11 @@
     setPlayerCursorTarget(rec.id, { persist: true });
     focusOnIsland(rec);
     startRunToIsland(rec);
-    moveState.targetTab = tab || "標準";
+    if (dream) {
+      moveState.targetTab = tab;
+    } else {
+      moveState.targetTab = tab || "標準";
+    }
     moveState.targetUnitKey = unitKey || null;
   }
 
@@ -15522,6 +16385,80 @@
     }
   });
 
+  // 維持島名的螢幕尺寸。主島優先，遠景收起副標題與互相遮擋的副島名牌。
+  const mapLabels = dream ? ([
+    ...islandRecords.map(r => ({ sprite: r.labelSprite, main: r })),
+    { sprite: reefLabel }, { sprite: citadelLabelSprite },
+    ...npcIslandRecords.map(r => ({ sprite: r.labelSprite, minor: true, origin: r.labelSprite.position.clone() }))
+  ]) : undefined;
+  const labelViewport = dream ? (new THREE.Vector2()) : undefined;
+  const labelWorld = dream ? (new THREE.Vector3()) : undefined;
+  const labelUp = dream ? (new THREE.Vector3()) : undefined;
+  function frameMapLabels() {
+    camera.updateMatrixWorld();
+    const distance = camera.position.distanceTo(controls.target);
+    scene.fog.near = Math.max(12, distance - 43 - nightBlend * 31);
+    scene.fog.far = scene.fog.near + 231 + nightBlend * 14;
+    const { width, height } = renderer.getSize(labelViewport);
+    if (!height || !width) return;
+    const titleWidth = Math.min(height < 480 ? 95 : 134, width < 600 ? Math.min(width * 0.28, 116) : width * 0.15);
+    const topInset = compactHud ? 42 : 103;
+    const bottomInset = compactHud ? 62 : 2;
+    const reefDistance = THREE.MathUtils.smoothstep(distance, 55, 138);
+    reefLabel.position.y = sanctuaryState.unlocked
+      ? THREE.MathUtils.lerp(28, 42, reefDistance)
+      : THREE.MathUtils.lerp(16.8, 21, reefDistance);
+    const focalLength = height * camera.projectionMatrix.elements[5] / 2;
+    const occupied = [];
+    const yaw = controls.getAzimuthalAngle();
+    const backX = -5.8 * Math.sin(yaw), backZ = -5.8 * Math.cos(yaw);
+    labelUp.setFromMatrixColumn(camera.matrixWorld, 1);
+    for (const label of mapLabels) {
+      const { sprite, minor, main } = label;
+      // 從鏡頭的反方向取後緣，讓旋轉鏡頭和俯瞰全景時都看得見塔頂。
+      if (main) sprite.position.set(backX, STAGE_BASE_Y + 8.6, backZ);
+      if (minor) sprite.position.copy(label.origin);
+      sprite.getWorldPosition(labelWorld).applyMatrix4(camera.matrixWorldInverse);
+      const depth = -labelWorld.z;
+      const pixels = focalLength / depth;
+      const compact = pixels < (minor ? 22 : 13);
+      const size = compact ? (minor ? 96 : titleWidth) : Math.min(245, Math.max(192, 10 * pixels));
+      const x = width / 2 + pixels * labelWorld.x;
+      let y = height / 2 - pixels * labelWorld.y;
+      let lift = 0;
+      if (main) {
+        // 靠近工具列時縮小留白，保留上下邊界。
+        const available = y - topInset - size * 0.14 - 2;
+        if (available > -size * 0.22) lift = Math.min(size * 0.15 + 4, available);
+      } else if (minor && compact && pixels > 5.2) {
+        // 副島名與主島名略微重疊時，優先嘗試上移以保留兩個入口。
+        for (const b of occupied) {
+          const gap = (b.size + size) * 0.16;
+          if (b.main && Math.abs(b.x - x) < (b.size + size) * 0.46 && Math.abs(b.y - y) < gap) {
+            lift = Math.max(lift, Math.min(32, y - b.y + gap));
+          }
+        }
+      }
+      if (lift && depth > 0) {
+        sprite.position.addScaledVector(labelUp, lift / (pixels * sprite.parent.scale.x));
+        y -= lift;
+      }
+      sprite.visible = depth > 0 && x > size * 0.4 && x < width - size * 0.4 &&
+        y > topInset + size * 0.13 && y < height - bottomInset - size * 0.13 && (!minor || pixels > 5.2) &&
+        !occupied.some(b => Math.abs(b.x - x) < (b.size + size) * 0.46 && Math.abs(b.y - y) < (b.size + size) * 0.14);
+      if (!sprite.visible) continue;
+      label.x = x;
+      label.y = y;
+      label.size = size;
+      occupied.push(label);
+      sprite.userData.setCompact(compact);
+      // 乘上淡藍月色，保留深色文字。年級篩選的透明度由篩選邏輯設定。
+      sprite.material.color.setRGB(1 - 0.45 * nightBlend, 1 - 0.25 * nightBlend, 1 - 0.1 * nightBlend);
+      const scale = size / (pixels * sprite.parent.scale.x);
+      sprite.scale.set(scale, scale * 176 / 512, 1);
+    }
+  }
+
   function renderSceneFrame(frameOpts = {}) {
     const ecoMode = Boolean(frameOpts && frameOpts.ecoMode) && hasRenderedInitialFullFrame;
     const t = clock.getElapsedTime();
@@ -15684,27 +16621,50 @@
           Math.sin(bx * 0.16 + t * 1.65) * 0.24 +
           Math.cos(bz * 0.18 + t * 1.35) * 0.2 +
           Math.sin((bx + bz) * 0.1 + t * 2.1) * 0.1;
-        posArr[i + 1] = waveY;
+        if (dream) {
+          posArr[i + 1] = waveY * 0.29;
+        } else {
+          posArr[i + 1] = waveY;
+        }
       }
       oceanPosAttr.needsUpdate = true;
       oceanGeo.computeVertexNormals();
+      if (dream) {
 
-      // 四層大環境生態動態更新
-      if (oceanEnv) oceanEnv.update(t);
+        // 四層大環境生態動態更新
+        if (oceanEnv) oceanEnv.update(t, camera.position.distanceTo(controls.target));
 
-      // 2. 白天白色微波輕微起伏與擺動
-      rippleItems.forEach((item) => {
-        const waveOffset = Math.sin(t * item.speed + item.phase);
-        item.mesh.position.y = 0.22 + waveOffset * 0.12;
-        item.mesh.scale.x = 0.85 + Math.cos(t * item.speed + item.phase) * 0.22;
-      });
+        rippleItems.forEach(({ x, z, phase }, i) => {
+          const shimmer = Math.max(0, Math.sin(t * 1.8 + phase) * Math.cos(t * 0.7 + x));
+          glint.position.set(x + 0.25 * Math.sin(t + phase), 0.16, z);
+          glint.scale.set(0.07 + shimmer * 0.94, 0.02, 0.024 + shimmer * 0.19);
+          glint.updateMatrix();
+          glints.setMatrixAt(i, glint.matrix);
+        });
+        glints.instanceMatrix.needsUpdate = true;
+      } else {
+
+        // 四層大環境生態動態更新
+        if (oceanEnv) oceanEnv.update(t);
+
+        // 2. 白天白色微波輕微起伏與擺動
+        rippleItems.forEach((item) => {
+          const waveOffset = Math.sin(t * item.speed + item.phase);
+          item.mesh.position.y = 0.22 + waveOffset * 0.12;
+          item.mesh.scale.x = 0.85 + Math.cos(t * item.speed + item.phase) * 0.22;
+        });
+      }
     }
 
-    // 3. 7 座小島隨海浪輕柔微幅浮動、岸邊與淺灘外緣浪花呼吸縮放與淡入淡出、滑鼠懸停回饋與建築動態
+    // 3. 主島隨海浪輕柔浮動、滑鼠懸停回饋與建築動態
     const baseFoamOp = THREE.MathUtils.lerp(THEME.day.foamOpacity, THEME.night.foamOpacity, nightBlend);
     islandRecords.forEach((rec) => {
       const bob = Math.sin(t * 1.4 + rec.phase) * 0.12;
       rec.group.position.y = bob;
+      if (dream) {
+        rec.nearby = !ecoMode && camera.position.distanceToSquared(rec.group.position) < 115 * 115;
+        rec.life.update(t, dt, nightBlend, rec.nearby && !rec.dimmed, smallScreen);
+      }
 
       // 年級篩選 Highlight Beacon：金黃呼吸微光圓環
       if (rec.beaconRing && rec.beaconRing.visible) {
@@ -15715,18 +16675,20 @@
       }
 
       // 內圈沙灘浪花與淺灘外緣浪花圈 (Shore Foam)：半徑呼吸微縮放 + 淡入淡出動態
-      const innerBreath = 0.5 + 0.5 * Math.sin(t * 2.1 + rec.phase);
-      const foamScale = 1 + (innerBreath - 0.5) * 0.08;
-      rec.foamRing.scale.set(foamScale, 1, foamScale);
-      if (rec.innerFoamMat) {
-        rec.innerFoamMat.opacity = baseFoamOp * (0.45 + 0.55 * innerBreath);
-      }
+      const innerBreath = !dream ? (0.5 + 0.5 * Math.sin(t * 2.1 + rec.phase)) : undefined;
+      const foamScale = !dream ? (1 + (innerBreath - 0.5) * 0.08) : undefined;
+      if (!dream) {
+        rec.foamRing.scale.set(foamScale, 1, foamScale);
+        if (rec.innerFoamMat) {
+          rec.innerFoamMat.opacity = baseFoamOp * (0.45 + 0.55 * innerBreath);
+        }
 
-      if (rec.outerFoamRing && rec.outerFoamMat) {
-        const outerBreath = 0.5 + 0.5 * Math.sin(t * 1.75 + rec.phase + 1.4);
-        const outerScale = 1 + (outerBreath - 0.5) * 0.09;
-        rec.outerFoamRing.scale.set(outerScale, 1, outerScale);
-        rec.outerFoamMat.opacity = baseFoamOp * (0.32 + 0.68 * (1 - outerBreath));
+        if (rec.outerFoamRing && rec.outerFoamMat) {
+          const outerBreath = 0.5 + 0.5 * Math.sin(t * 1.75 + rec.phase + 1.4);
+          const outerScale = 1 + (outerBreath - 0.5) * 0.09;
+          rec.outerFoamRing.scale.set(outerScale, 1, outerScale);
+          rec.outerFoamMat.opacity = baseFoamOp * (0.32 + 0.68 * (1 - outerBreath));
+        }
       }
 
       let targetScale = hoveredIslandRec && hoveredIslandRec.id === rec.id ? 1.045 : 1.0;
@@ -15959,11 +16921,23 @@
     sealPillars.forEach((p) => {
       if (p.isLit) {
         p.gemMesh.rotation.y = t * 1.9 + p.phase;
-        p.gemMesh.position.y = 2.15 + Math.sin(t * 2.5 + p.phase) * 0.1;
+        if (dream) {
+          p.gemMesh.position.y = 3.75 + Math.sin(t * 2.5 + p.phase) * 0.1;
+        } else {
+          p.gemMesh.position.y = 2.15 + Math.sin(t * 2.5 + p.phase) * 0.1;
+        }
         const hScale = 1 + Math.sin(t * 2.8 + p.phase) * 0.12;
-        p.haloRing.scale.set(hScale, hScale, 1);
+        if (dream) {
+          p.haloRing.scale.set(hScale, 1, hScale);
+        } else {
+          p.haloRing.scale.set(hScale, hScale, 1);
+        }
       } else {
-        p.gemMesh.position.y = 2.15;
+        if (dream) {
+          p.gemMesh.position.y = 3.75;
+        } else {
+          p.gemMesh.position.y = 2.15;
+        }
       }
     });
 
@@ -15976,7 +16950,7 @@
 
       // 迷霧向外吹散並淡出
       sanctuaryState.mistDispersion = easeOut;
-      const baseMistOpacity = THREE.MathUtils.lerp(0.56, 0.42, nightBlend);
+      const baseMistOpacity = dream ? (THREE.MathUtils.lerp(0.28, 0.18, nightBlend)) : (THREE.MathUtils.lerp(0.56, 0.42, nightBlend));
       mistMat.opacity = Math.max(0, baseMistOpacity * (1 - easeOut));
 
       // 金字塔/領航塔頂端金色光束向上射出展開
@@ -16121,15 +17095,19 @@
       }
     }
 
-    const reefBreath = 0.5 + 0.5 * Math.sin(t * 1.8);
-    const reefScale = 1 + (reefBreath - 0.5) * 0.08;
-    reefFoam.scale.set(reefScale, 1, reefScale);
-    reefInnerFoamMat.opacity = baseFoamOp * (0.45 + 0.55 * reefBreath);
+    const reefBreath = !dream ? (0.5 + 0.5 * Math.sin(t * 1.8)) : undefined;
+    const reefScale = !dream ? (1 + (reefBreath - 0.5) * 0.08) : undefined;
+    if (!dream) {
+      reefFoam.scale.set(reefScale, 1, reefScale);
+      reefInnerFoamMat.opacity = baseFoamOp * (0.45 + 0.55 * reefBreath);
+    }
 
-    const reefOuterBreath = 0.5 + 0.5 * Math.sin(t * 1.55 + 1.2);
-    const reefOuterScale = 1 + (reefOuterBreath - 0.5) * 0.09;
-    reefOuterFoam.scale.set(reefOuterScale, 1, reefOuterScale);
-    reefOuterFoamMat.opacity = baseFoamOp * (0.32 + 0.68 * (1 - reefOuterBreath));
+    const reefOuterBreath = !dream ? (0.5 + 0.5 * Math.sin(t * 1.55 + 1.2)) : undefined;
+    const reefOuterScale = !dream ? (1 + (reefOuterBreath - 0.5) * 0.09) : undefined;
+    if (!dream) {
+      reefOuterFoam.scale.set(reefOuterScale, 1, reefOuterScale);
+      reefOuterFoamMat.opacity = baseFoamOp * (0.32 + 0.68 * (1 - reefOuterBreath));
+    }
 
     // 4a. 七大主題島嶼守護 NPC 動態（呼吸、專屬微動態、碼頭迎賓「！」跳躍、終極聖殿共聚拍手慶祝）
     guardianNPCs.forEach((npc) => {
@@ -16145,7 +17123,10 @@
       // 呼吸縮放律動與滑鼠懸停回饋
       const breath = Math.sin(t * 2.8 + npc.phase) * 0.032;
       npc.bodyPivot.scale.set(1 - breath * 0.45, 1 + breath, 1 - breath * 0.45);
-      const targetNpcScale = hoveredGuardianNpc && hoveredGuardianNpc.id === npc.id ? 1.26 : 1.16;
+      const targetNpcScale = dream ? (sanctuaryState.unlocked ? 1.16 : hoveredGuardianNpc === npc ? 1.72 : 1.58) : (hoveredGuardianNpc && hoveredGuardianNpc.id === npc.id ? 1.26 : 1.16);
+      if (dream) {
+        npc.blink(t);
+      }
       npc.root.scale.setScalar(THREE.MathUtils.lerp(npc.root.scale.x, targetNpcScale, 0.2));
 
       // 點擊對話時的開心小彈跳
@@ -16189,7 +17170,9 @@
       npc.workProps.visible = true;
       if (npc.animRefs.handTool) npc.animRefs.handTool.visible = true;
 
-      const worldX = rec.group.position.x + npc.homeOffset.x;
+      // 搬運工沿前庭往返，兩端停步搬起與放低資料桶。
+      const carry = dream ? (npc.id === "data" ? Math.sin(t * 0.76) : 0) : undefined;
+      const worldX = dream ? (rec.group.position.x + npc.homeOffset.x + 1.32 * carry) : (rec.group.position.x + npc.homeOffset.x);
       const worldZ = rec.group.position.z + npc.homeOffset.z;
       const baseIslandY = rec.group.position.y + npc.homeOffset.y;
 
@@ -16231,7 +17214,8 @@
       npc.exclSprite.visible = false;
 
       // 平滑轉回面對島嶼外緣/正面視角
-      const defaultYaw = Math.atan2(rec.dockPos.x - worldX, rec.dockPos.z - worldZ) * 0.35;
+      const defaultYaw = dream ? (npc.id === "data" ? 0.68 * Math.cos(t * 0.76)
+        : Math.atan2(rec.dockPos.x - worldX, rec.dockPos.z - worldZ) * 0.13) : (Math.atan2(rec.dockPos.x - worldX, rec.dockPos.z - worldZ) * 0.35);
       let yawDiff = defaultYaw - npc.root.rotation.y;
       while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
       while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
@@ -16247,23 +17231,38 @@
 
       switch (npc.id) {
         case "sys": {
-          // 🖥️ 水獺工程師阿水：手持小扳手，有規律敲擊小石塊的微動作
+          // 水獺工程師用扳手檢查維修台。
           const strikeWave = Math.sin(t * 3.5);
           const strike = Math.pow(Math.max(0, strikeWave), 3);
           npc.rightArm.rotation.set(-0.42 + strike * 1.05, 0, 0);
           npc.leftArm.rotation.set(0, 0, 0.15 + Math.sin(t * 2.2) * 0.06);
           npc.headPivot.rotation.set(0.12 + strike * 0.16, Math.sin(t * 1.4) * 0.08, 0);
           npc.bodyPivot.rotation.x = strike * 0.08;
+          if (dream) {
 
-          if (npc.animRefs.sysRock && npc.animRefs.sysSparkRing && npc.animRefs.sysSparkMat) {
-            if (strike > 0.65) {
-              const impact = (strike - 0.65) / 0.35;
-              npc.animRefs.sysRock.scale.set(1 + impact * 0.14, 1 - impact * 0.16, 1 + impact * 0.14);
-              npc.animRefs.sysSparkRing.scale.setScalar(0.8 + impact * 0.95);
-              npc.animRefs.sysSparkMat.opacity = impact * 0.9;
-            } else {
-              npc.animRefs.sysRock.scale.set(1, 1, 1);
-              npc.animRefs.sysSparkMat.opacity = 0;
+            if (npc.animRefs.machine && npc.animRefs.sysSparkRing && npc.animRefs.sysSparkMat) {
+              if (strike > 0.65) {
+                const impact = (strike - 0.65) / 0.35;
+                npc.animRefs.machine.scale.set(1 + impact * 0.14, 1 - impact * 0.16, 1 + impact * 0.14);
+                npc.animRefs.sysSparkRing.scale.setScalar(0.8 + impact * 0.95);
+                npc.animRefs.sysSparkMat.opacity = impact * 0.9;
+              } else {
+                npc.animRefs.machine.scale.set(1, 1, 1);
+                npc.animRefs.sysSparkMat.opacity = 0;
+              }
+            }
+          } else {
+
+            if (npc.animRefs.sysRock && npc.animRefs.sysSparkRing && npc.animRefs.sysSparkMat) {
+              if (strike > 0.65) {
+                const impact = (strike - 0.65) / 0.35;
+                npc.animRefs.sysRock.scale.set(1 + impact * 0.14, 1 - impact * 0.16, 1 + impact * 0.14);
+                npc.animRefs.sysSparkRing.scale.setScalar(0.8 + impact * 0.95);
+                npc.animRefs.sysSparkMat.opacity = impact * 0.9;
+              } else {
+                npc.animRefs.sysRock.scale.set(1, 1, 1);
+                npc.animRefs.sysSparkMat.opacity = 0;
+              }
             }
           }
           break;
@@ -16288,6 +17287,11 @@
           npc.rightArm.rotation.set(-0.52 + Math.sin(t * 3.8) * 0.34, -0.26 + Math.cos(t * 1.9) * 0.18, 0);
           npc.leftArm.rotation.set(-0.2, 0, 0.18);
           npc.headPivot.rotation.set(Math.sin(t * 1.8) * 0.08, -0.18 + Math.sin(t * 1.3) * 0.18, 0);
+          const stroke = dream ? ((t * 0.19) % 1) : undefined;
+          if (dream) {
+            npc.animRefs.paint.scale.y = Math.max(0.01, Math.min(1, stroke * 1.65, (1 - stroke) * 7));
+            npc.animRefs.paint.position.y = -0.18 * (1 - npc.animRefs.paint.scale.y);
+          }
           if (npc.animRefs.camiEyeL) {
             npc.animRefs.camiEyeL.rotation.y = Math.sin(t * 2.4) * 0.32;
           }
@@ -16348,14 +17352,26 @@
 
         case "data": {
           // 📊 海獺搬運工：肚皮印有 0 與 1 標籤，抱著金屬資料桶在淺灘搖晃
-          const rockSway = Math.sin(t * 2.65);
+          const speed = dream ? (Math.abs(Math.cos(t * 0.76))) : undefined;
+          const rockSway = dream ? (Math.sin(t * 6.1) * speed) : (Math.sin(t * 2.65));
+          if (dream) {
+            npc.animRefs.feet.forEach((foot, i) => {
+              const step = i ? rockSway : -rockSway;
+              foot.position.y = 0.075 + Math.max(0, step) * 0.13;
+              foot.position.z = 0.06 + step * 0.12;
+            });
+          }
           npc.bodyPivot.rotation.z = rockSway * 0.15;
           npc.bodyPivot.rotation.x = Math.cos(t * 1.85) * 0.06;
           npc.headPivot.rotation.z = -rockSway * 0.08;
           npc.leftArm.rotation.z = 0.08 + Math.sin(t * 2.65) * 0.05;
           npc.rightArm.rotation.z = -0.08 + Math.sin(t * 2.65) * 0.05;
           if (npc.animRefs.dataBarrel) {
-            npc.animRefs.dataBarrel.position.y = 0.66 + Math.abs(rockSway) * 0.05;
+            if (dream) {
+              npc.animRefs.dataBarrel.position.y = 0.44 + speed * 0.22 + Math.abs(rockSway) * 0.05;
+            } else {
+              npc.animRefs.dataBarrel.position.y = 0.66 + Math.abs(rockSway) * 0.05;
+            }
           }
           if (npc.animRefs.dataPuddleRing) {
             const pScale = 1 + Math.sin(t * 3.2) * 0.12;
@@ -16384,12 +17400,18 @@
           break;
         }
       }
+      if (dream) {
 
+        restPose(npc, t);
+      }
       npc.root.position.set(worldX, baseIslandY + extraHoverY + talkHop, worldZ);
     });
 
     // 4b. 島嶼生態小動物自主動態（隨機走動、停頓、低頭覓食、Q 版小跳躍與碼頭迎賓「！」歡呼跳躍 2 次）
     islandCritters.forEach((cr) => {
+      if (dream) {
+        cr.react(t, islandRecords[cr.islandIndex].nearby);
+      }
       const crGreetElapsed = t - cr.greetStart;
       if (crGreetElapsed >= 0 && crGreetElapsed < cr.greetDuration) {
         const gU = crGreetElapsed / cr.greetDuration;
@@ -16441,7 +17463,7 @@
         const dz = cr.targetZ - cr.curZ;
         const dist = Math.hypot(dx, dz);
         if (dist > 0.04) {
-          const step = Math.min(dist, cr.speed * 0.016);
+          const step = dream ? (Math.min(dist, cr.speed * dt)) : (Math.min(dist, cr.speed * 0.016));
           cr.curX += (dx / dist) * step;
           cr.curZ += (dz / dist) * step;
           const targetYaw = Math.atan2(dx, dz);
@@ -16471,35 +17493,41 @@
         cr.headPivot.rotation.y = Math.sin(t * 2.6 + cr.phase) * 0.35;
       }
     });
+    if (dream) {
 
-    // 4b2. 各島新增 Q 版島民與小動物微動態（純非負跳躍，絕不沉入地板）
-    islandBuddies.forEach((bd) => {
-      if (bd.mode === "circle") {
-        const ca = t * 1.35 + bd.phase;
-        const cr = 0.34;
-        const nx = bd.homeX + Math.cos(ca) * cr;
-        const nz = bd.homeZ + Math.sin(ca) * cr;
-        const hop = Math.abs(Math.sin(t * 7.2 + bd.phase)) * 0.08;
-        bd.root.position.set(nx, bd.baseY + hop, nz);
-        bd.root.rotation.y = -ca;
-        bd.bodyPivot.rotation.z = Math.sin(t * 7.2 + bd.phase) * 0.07;
-      } else if (bd.mode === "wave") {
-        const hop = Math.abs(Math.sin(t * 3.4 + bd.phase)) * 0.07;
-        bd.root.position.set(bd.homeX, bd.baseY + hop, bd.homeZ);
-        bd.headPivot.rotation.y = Math.sin(t * 1.8 + bd.phase) * 0.32;
-        if (bd.armR) bd.armR.rotation.z = -0.55 - Math.abs(Math.sin(t * 5.2 + bd.phase)) * 0.75;
-      } else if (bd.mode === "hop") {
-        const hop = Math.abs(Math.sin(t * 4.5 + bd.phase)) * 0.14;
-        bd.root.position.set(bd.homeX, bd.baseY + hop, bd.homeZ);
-        bd.bodyPivot.rotation.z = Math.sin(t * 4.5 + bd.phase) * 0.06;
-        bd.headPivot.rotation.x = Math.sin(t * 4.5 + bd.phase) * 0.08;
-      } else {
-        const hop = Math.abs(Math.sin(t * 2.4 + bd.phase)) * 0.03;
-        bd.root.position.set(bd.homeX, bd.baseY + hop, bd.homeZ);
-        bd.headPivot.rotation.y = Math.sin(t * 1.4 + bd.phase) * 0.48;
-      }
-      if (bd.tailPivot) bd.tailPivot.rotation.y = Math.sin(t * 4.2 + bd.phase) * 0.36;
-    });
+      // 兩位島民在廣場碰面、回長椅歇息，學生靠岸時揮手。
+      for (const buddy of islandBuddies) updateBuddy(buddy, t, islandRecords[buddy.islandIndex]);
+    } else {
+
+      // 4b2. 各島新增 Q 版島民與小動物微動態（純非負跳躍，絕不沉入地板）
+      islandBuddies.forEach((bd) => {
+        if (bd.mode === "circle") {
+          const ca = t * 1.35 + bd.phase;
+          const cr = 0.34;
+          const nx = bd.homeX + Math.cos(ca) * cr;
+          const nz = bd.homeZ + Math.sin(ca) * cr;
+          const hop = Math.abs(Math.sin(t * 7.2 + bd.phase)) * 0.08;
+          bd.root.position.set(nx, bd.baseY + hop, nz);
+          bd.root.rotation.y = -ca;
+          bd.bodyPivot.rotation.z = Math.sin(t * 7.2 + bd.phase) * 0.07;
+        } else if (bd.mode === "wave") {
+          const hop = Math.abs(Math.sin(t * 3.4 + bd.phase)) * 0.07;
+          bd.root.position.set(bd.homeX, bd.baseY + hop, bd.homeZ);
+          bd.headPivot.rotation.y = Math.sin(t * 1.8 + bd.phase) * 0.32;
+          if (bd.armR) bd.armR.rotation.z = -0.55 - Math.abs(Math.sin(t * 5.2 + bd.phase)) * 0.75;
+        } else if (bd.mode === "hop") {
+          const hop = Math.abs(Math.sin(t * 4.5 + bd.phase)) * 0.14;
+          bd.root.position.set(bd.homeX, bd.baseY + hop, bd.homeZ);
+          bd.bodyPivot.rotation.z = Math.sin(t * 4.5 + bd.phase) * 0.06;
+          bd.headPivot.rotation.x = Math.sin(t * 4.5 + bd.phase) * 0.08;
+        } else {
+          const hop = Math.abs(Math.sin(t * 2.4 + bd.phase)) * 0.03;
+          bd.root.position.set(bd.homeX, bd.baseY + hop, bd.homeZ);
+          bd.headPivot.rotation.y = Math.sin(t * 1.4 + bd.phase) * 0.48;
+        }
+        if (bd.tailPivot) bd.tailPivot.rotation.y = Math.sin(t * 4.2 + bd.phase) * 0.36;
+      });
+    }
 
     // 4b3. 中央神殿 8 位領航員與守護小動物聚落動態（隨解鎖或終極預覽歡呼跳躍，精準貼合各層 y）
     if (sanctuarySubgroup.visible) {
@@ -16537,15 +17565,18 @@
       sb.wakeRing.scale.set(0.78 + wakeBreath * 0.16, 1, 1.85 + wakeBreath * 0.25);
       sb.wakeMat.opacity = baseFoamOp * (0.35 + 0.45 * wakeBreath);
     });
+    if (!dream) {
+
+      // 4d. 大地圖海域冒險點綴動態（海中礁石與沙洲碎浪、漂流木桶/漂流木旋轉起伏、紅白浮標呼吸警示燈）
+      seaReefClusters.forEach((rc) => {
+        const b = 0.5 + 0.5 * Math.sin(t * 2.0 + rc.phase);
+        const s = 1 + (b - 0.5) * 0.1;
+        rc.surfRing.scale.set(s, 1, s);
+        rc.surfMat.opacity = baseFoamOp * (0.35 + 0.65 * b);
+      });
+    }
 
     // 4d. 大地圖海域冒險點綴動態（海中礁石與沙洲碎浪、漂流木桶/漂流木旋轉起伏、紅白浮標呼吸警示燈）
-    seaReefClusters.forEach((rc) => {
-      const b = 0.5 + 0.5 * Math.sin(t * 2.0 + rc.phase);
-      const s = 1 + (b - 0.5) * 0.1;
-      rc.surfRing.scale.set(s, 1, s);
-      rc.surfMat.opacity = baseFoamOp * (0.35 + 0.65 * b);
-    });
-
     floatingFlotsam.forEach((fl) => {
       const waveY =
         Math.sin(fl.x * 0.16 + t * 1.65) * 0.18 +
@@ -16586,12 +17617,21 @@
 
     // 5. 低多邊形白雲緩慢飄動與海鷗拍翅盤旋
     driftingClouds.forEach((cl) => {
-      cl.mesh.position.x += cl.speed * 0.016;
+      if (dream) {
+        cl.mesh.position.x += cl.speed * dt;
+      } else {
+        cl.mesh.position.x += cl.speed * 0.016;
+      }
       if (cl.mesh.position.x > 68) {
         cl.mesh.position.x = -68;
       }
       cl.mesh.position.y = cl.baseY + Math.sin(t * 0.65 + cl.phase) * 0.32;
       cl.mesh.position.z = cl.baseZ + Math.cos(t * 0.45 + cl.phase) * 0.4;
+      const light = dream ? (mainDirLight.position) : undefined;
+      if (dream) {
+        cl.shade.position.set(cl.mesh.position.x - cl.baseY * light.x / light.y, 0.19,
+          cl.mesh.position.z - cl.baseY * light.z / light.y);
+      }
     });
 
     circlingSeagulls.forEach((g) => {
@@ -16786,7 +17826,11 @@
     if (activeBubbleNpc) {
       updateNpcBubbleScreenPosition();
     }
+    if (dream) {
 
+      camera.lookAt(controls.target);
+      frameMapLabels();
+    }
     renderer.render(scene, camera);
     hasRenderedInitialFullFrame = true;
   }

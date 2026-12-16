@@ -1,9 +1,12 @@
+import { dream } from './js/theme.js';
+import { islandArt, mark, emblem } from "./js/voyageArt.js";
+
 (() => {
   const S = window.SITE, ISLANDS = window.ISLANDS;
   const $ = (s, r = document) => r.querySelector(s);
   const gradeName = { 7: "七年級", 8: "八年級", 9: "九年級" };
   const termLabel = (g, t) => ({ 7: "七", 8: "八", 9: "九" }[g]) + (t === 1 ? "上" : "下");
-  const state = { grade: 0, q: "", view: "map", island: null, tab: "標準" };
+  const state = { grade: 0, q: "", view: "map", island: null, tab: "順序" };
   const byId = Object.fromEntries(ISLANDS.map(i => [i.id, i]));
 
   const grades = (i) => [...new Set(i.sequence.map(s => s.grade))].sort();
@@ -198,7 +201,7 @@
       const labDone = isMicroLabDone(i.id);
       const comp = getCompletion(i.id);
       b.className = "card" + (matches(i) ? "" : " dim"); b.style.setProperty("--c", i.color);
-      b.innerHTML = `<div class="card-head-row"><h3>${i.emoji} ${i.name}</h3><div class="card-head-badges"><span class="card-comp-pill">${comp.percentage}%（${comp.passedStages}/${comp.totalStages} 關）</span>${labDone ? `<span class="mlab-card-badge">🔬 微實作已通關</span>` : ""}</div></div><p>${i.tagline}</p>
+      b.innerHTML = `<div class="card-head-row">${dream ? islandArt(i.id) : ""}<h3>${dream ? "" : i.emoji + " "}${i.name}</h3><div class="card-head-badges"><span class="card-comp-pill">${comp.percentage}%（${comp.passedStages}/${comp.totalStages} 關）</span>${labDone ? `<span class="mlab-card-badge">🔬 微實作已通關</span>` : ""}</div></div><p>${i.tagline}</p>
         <div class="card-comp-bar" aria-hidden="true"><i style="width:${comp.percentage}%"></i></div>
         <p class="meta">${i.tag} · ${grades(i).map(g => gradeName[g]).join("、")} · 建議 ${hours(i)} 節 · ${i.sequence.length} 個單元</p>`;
       b.onclick = () => openIsland(i.id);
@@ -211,15 +214,17 @@
       const col = document.createElement("div");
       col.className = "term-col" + (state.grade && state.grade !== t.grade ? " dim" : "");
       const units = [];
-      ISLANDS.forEach(i => i.sequence.forEach(s => { if (s.grade === t.grade && s.term === t.term) units.push({ i, s }); }));
+      ISLANDS.forEach(i => i.sequence.forEach((s, index) => {
+        if (s.grade === t.grade && s.term === t.term) units.push({ i, s, key: `${i.id}-${index + 1}` });
+      }));
       const total = units.reduce((a, u) => a + u.s.hours, 0);
       col.innerHTML = `<h3>${t.label}<small>${units.length} 單元 · ${total} 節</small></h3>`;
-      units.forEach(({ i, s }) => {
+      units.forEach(({ i, s, key }) => {
         const b = document.createElement("button");
         b.className = "unit"; b.style.setProperty("--c", i.color);
         if (state.q && !JSON.stringify(s).toLowerCase().includes(state.q.toLowerCase()) && !i.name.includes(state.q)) b.style.opacity = .3;
         b.innerHTML = `<b>${i.emoji} ${s.unit}</b><span>${i.name} · ${s.hours} 節</span>`;
-        b.onclick = () => openIsland(i.id, "順序");
+        b.onclick = () => openIsland(i.id, "順序", key);
         col.appendChild(b);
       });
       box.appendChild(col);
@@ -246,7 +251,7 @@
   }
 
   /* ---------- drawer ---------- */
-  const TABS = ["標準", "架構", "順序", "目標", "評量", "延伸"];
+  const TABS = ["順序", "延伸", "目標", "架構", "評量", "標準"];
   const TAB_LABEL = { 標準: "課綱對應", 架構: "課程架構", 順序: "課程內容", 目標: "課程目標", 評量: "評量方式", 延伸: "延伸探索" };
   const drawer = $("#drawer"), backdrop = $("#backdrop");
   if (drawer) {
@@ -288,11 +293,14 @@
     const compEl = $("#drawerCompletion");
     if (!compEl) return;
     const comp = getCompletion(i.id);
-    compEl.innerHTML = `<div class="d-comp-row"><span>🎯 測驗完成度</span><b>${comp.percentage}%（${comp.passedStages} / ${comp.totalStages} 關）</b></div>
+    const progress = dream
+      ? `${comp.passedStages} / ${comp.totalStages} 關　${comp.percentage}%`
+      : `${comp.percentage}%（${comp.passedStages} / ${comp.totalStages} 關）`;
+    compEl.innerHTML = `<div class="d-comp-row"><span>${dream ? "" : "🎯 "}測驗完成度</span><b>${progress}</b></div>
       <div class="d-comp-track" aria-hidden="true"><i style="width:${comp.percentage}%"></i></div>`;
   }
 
-  function openIsland(id, tab = "標準", unitKey = null) {
+  function openIsland(id, tab = "順序", unitKey = null) {
     const i = byId[id]; if (!i) return;
     state.island = i; state.tab = tab; state.unit = null; state.usub = "learn";
     if (window.Store && typeof window.Store.setActiveIslandId === "function") {
@@ -300,9 +308,14 @@
     }
     drawer.style.setProperty("--c", i.color);
     $("#drawerHead").innerHTML = `<div class="d-head" style="--c:${i.color}">
-      <div class="big">${i.emoji}</div><h2>${i.name}</h2>
+    ${dream ? `<div class="voy-postcard">
+        <div><span class="voy-kicker">${mark("flag")} 主題島 ${String(ISLANDS.indexOf(i) + 1).padStart(2, "0")}</span>
+          <h2>${i.name}</h2><p>${i.tagline}</p></div>${islandArt(i.id)}
+      </div>
+      <p class="d-badges"><span class="badge">${i.tag}</span><span class="badge">${grades(i).map(g => gradeName[g]).join("、")}</span><span class="badge">建議 ${hours(i)} 節</span>${i.extra ? '<span class="badge">延伸</span>' : ""}</p>` : `<div class="big">${i.emoji}</div><h2>${i.name}</h2>
       <p>${i.tagline}</p>
-      <p class="d-badges" style="margin-top:8px"><span class="badge">${i.tag}</span><span class="badge">${grades(i).map(g => gradeName[g]).join("、")}</span><span class="badge">建議 ${hours(i)} 節</span>${i.extra ? '<span class="badge">延伸</span>' : ""}</p>
+      <p class="d-badges" style="margin-top:8px"><span class="badge">${i.tag}</span><span class="badge">${grades(i).map(g => gradeName[g]).join("、")}</span><span class="badge">建議 ${hours(i)} 節</span>${i.extra ? '<span class="badge">延伸</span>' : ""}</p>`}
+
       <div class="d-completion" id="drawerCompletion"></div></div>`;
     const tabs = $("#tabs"); tabs.innerHTML = "";
     TABS.forEach(t => {
@@ -315,12 +328,12 @@
     renderTab();
     drawer.classList.add("open"); backdrop.classList.add("show"); drawer.setAttribute("aria-hidden", "false");
     history.replaceState(null, "", "#" + id);
-    if (unitKey) setTimeout(() => {
-      const st = $("#tabBody").querySelector(`.step[data-key="${unitKey}"]`);
+    if (unitKey && tab === "順序") {
+      const st = tabBodyEl.querySelector(`.step[data-key="${CSS.escape(unitKey)}"]`);
       if (!st) return;
-      st.scrollIntoView({ behavior: "smooth", block: "center" });
+      tabBodyEl.scrollTop = st.offsetTop - tabBodyEl.offsetTop - (tabBodyEl.clientHeight - st.offsetHeight) / 2;
       st.classList.add("hl"); setTimeout(() => st.classList.remove("hl"), 3200);
-    }, 380);
+    }
   }
   window.openIsland = openIsland;
   function closeDrawer() {
@@ -355,28 +368,39 @@
       const detailById = Object.fromEntries((comp.unitDetails || []).map(u => [u.unitId, u]));
       const seq = i.sequence.map((s, idx) => ({ ...s, key: `${i.id}-${idx + 1}` }))
         .sort((a, b) => a.grade * 10 + a.term - (b.grade * 10 + b.term));
-      return `<p style="color:var(--muted);margin-top:0">共 ${seq.length} 個單元（${comp.totalStages} 個難度關卡）、建議 ${hours(i)} 節 · 測驗完成度 <b>${comp.percentage}%</b>（${comp.passedStages} / ${comp.totalStages} 關）${state.grade ? ` · 已標示 ${gradeName[state.grade]}` : ""}。</p>` +
+      return (dream ? `<div class="voy-section"><h3>單元航線</h3><span>${seq.length} 個單元${state.grade ? ` · 已標示${gradeName[state.grade]}` : ""}</span></div>` : `<p style="color:var(--muted);margin-top:0">共 ${seq.length} 個單元（${comp.totalStages} 個難度關卡）、建議 ${hours(i)} 節 · 測驗完成度 <b>${comp.percentage}%</b>（${comp.passedStages} / ${comp.totalStages} 關）${state.grade ? ` · 已標示 ${gradeName[state.grade]}` : ""}。</p>`) +
         seq.map((s, k) => {
           const uc = (window.CONTENT && window.CONTENT[s.key]) || {};
           const hasLesson = !!uc.lesson;
           const hasWs = !!uc.worksheet;
           const quiz = window.Quiz && Quiz.hasQuiz(s.key);
-          const best = quiz && window.Store ? Store.quizEvents(s.key).reduce((m, e) => Math.max(m, e.score), -1) : -1;
+          const best = quiz && window.Store ? Store.quizEvents(s.key).filter(e => !e.legacyProgressOnly).reduce((m, e) => Math.max(m, e.score), -1) : -1;
           const ud = detailById[s.key];
           const passedDiffs = ud && ud.passedDiffs ? ud.passedDiffs : {};
           const diffNames = [["easy", "易"], ["medium", "中"], ["hard", "難"]];
-          const unitStagePills = quiz ? diffNames.map(([d, label]) =>
-            `<span class="pill${passedDiffs[d] ? " is-pass" : ""}">${label}${passedDiffs[d] ? " ✔" : ""}</span>`
+          const stages = quiz ? diffNames.filter(([d]) => !uc.quiz.levels || uc.quiz.levels[d]).map(([d, label]) =>
+            dream ? `<span class="stage-stamp${passedDiffs[d] ? " is-pass" : ""}" aria-label="${label}，${passedDiffs[d] ? "已通過" : "未通過"}">${label}${passedDiffs[d] ? " ✓" : ""}</span>` : `<span class="pill${passedDiffs[d] ? " is-pass" : ""}">${label}${passedDiffs[d] ? " ✔" : ""}</span>`
           ).join("") : "";
           return `<div class="step${state.grade && state.grade !== s.grade ? " dim" : ""}" data-key="${s.key}">
-          <span class="when">${termLabel(s.grade, s.term)} · 單元 ${k + 1} · ${s.hours} 節</span>
+          ${dream ? `<div class="step-title">
+              <span class="step-no">${String(k + 1).padStart(2, "0")}</span>
+              <div><span class="when">${termLabel(s.grade, s.term)} · ${s.hours} 節${best >= 0 ? ` · 最佳 ${best} 分` : ""}</span><b>${s.unit}</b></div>
+              <div class="stage-stamps">${stages}</div>
+            </div>
+            <p>${s.topics}</p><p><span class="step-activity">活動</span> ${s.activity}</p>
+            <div class="unit-actions">
+              ${uc.study ? `<button class="btn-unit" type="button" data-unit="${s.key}">${mark("book")}單元學習頁</button>` : ""}
+              ${quiz ? `<button class="btn-quiz" type="button" data-quiz="${s.key}">${mark("quiz")}單元測驗</button>` : ""}
+              ${hasLesson ? `<button class="btn-doc" type="button" data-lesson="${s.key}">${mark("plan")}教案綱要</button>` : ""}
+              ${hasWs ? `<button class="btn-doc" type="button" data-ws="${s.key}">${mark("sheet")}學習單</button>` : ""}
+            </div></div>` : `<span class="when">${termLabel(s.grade, s.term)} · 單元 ${k + 1} · ${s.hours} 節</span>
           <b>${s.unit}</b><p>📚 ${s.topics}</p><p>🎯 活動:${s.activity}</p>
           <div class="unit-actions">
             ${hasLesson ? `<button class="btn-doc" type="button" data-lesson="${s.key}">📖 教案綱要</button>` : ""}
             ${hasWs ? `<button class="btn-doc" type="button" data-ws="${s.key}">📋 學習單</button>` : ""}
-            ${quiz ? `<button class="btn-quiz" type="button" data-quiz="${s.key}">📝 單元測驗</button>${best >= 0 ? `<span class="pill">最佳 ${best} 分</span>` : ""}${unitStagePills}` : ""}
+            ${quiz ? `<button class="btn-quiz" type="button" data-quiz="${s.key}">📝 單元測驗</button>${best >= 0 ? `<span class="pill">最佳 ${best} 分</span>` : ""}${stages}` : ""}
             ${uc.study ? `<button class="btn-unit" type="button" data-unit="${s.key}">📚 單元學習頁</button>` : ""}
-          </div></div>`;
+          </div></div>`}`;
         }).join("");
     },
     目標(i) { return `<ol class="obj">${i.objectives.map(o => `<li>${o}</li>`).join("")}</ol>`; },
@@ -419,9 +443,9 @@
       const badges = window.Store && Store.profile ? Store.badges().filter(b => b.unit === key).map(b => b.type) : [];
       content = Q ? `<p class="study-lead">選擇難度挑戰!任何難度達 <b>${Q.passScore}</b> 分即算通過本單元,島嶼建築會跟著升級;「中」可得銀色羅盤徽章、「難」可得金色大師徽章。</p>
         ${lv ? `<div class="diff-cards diff-static">${["easy", "medium", "hard"].filter(d => lv[d]).map(d => {
-          const mine = hist.filter(e => e.difficulty === d), best = mine.length ? Math.max(...mine.map(e => e.score)) : null;
+          const mine = hist.filter(e => !e.legacyProgressOnly && e.difficulty === d), best = mine.length ? Math.max(...mine.map(e => e.score)) : null;
           const got = lv[d].badge && badges.includes(lv[d].badge);
-          return `<div class="diff-card d-${d}"><span class="dc-ico">${lv[d].icon}</span><span class="dc-lv">${Quiz.DIFF_NAME[d]}</span><b>${lv[d].label}</b>
+          return `<div class="diff-card d-${d}"><span class="dc-ico">${dream ? emblem(d) : lv[d].icon}</span><span class="dc-lv">${Quiz.DIFF_NAME[d]}</span><b>${lv[d].label}</b>
             <span class="dc-desc">${esc(lv[d].desc)}</span><span class="dc-meta">${lv[d].questions.length} 題</span>
             ${lv[d].badge ? `<span class="dc-badge${got ? " got" : ""}">${Quiz.BADGES[lv[d].badge].icon} ${Quiz.BADGES[lv[d].badge].name}${got ? " ✔" : ""}</span>` : `<span class="dc-badge none">入門無徽章</span>`}
             <span class="dc-best">${best === null ? "尚未挑戰" : `最佳 ${best} 分`}</span></div>`;
@@ -565,7 +589,13 @@
   $("#tabBody").addEventListener("click", (e) => {
     const uBtn = e.target.closest("[data-unit]");
     if (uBtn) { state.unit = uBtn.dataset.unit; state.usub = "learn"; renderTab(); return; }
-    if (e.target.closest("[data-uback]")) { state.unit = null; renderTab(); return; }
+    if (e.target.closest("[data-uback]")) {
+      const previous = state.unit;
+      state.unit = null;
+      renderTab();
+      tabBodyEl.querySelector(`[data-unit="${previous}"]`)?.focus();
+      return;
+    }
     const sBtn = e.target.closest("[data-usub]");
     if (sBtn) { state.usub = sBtn.dataset.usub; renderTab(); return; }
     const pBtn = e.target.closest("[data-print]");
@@ -605,7 +635,7 @@
   const SEARCH_INDEX = [];
   ISLANDS.forEach(i => {
     const gs = i.grade || grades(i), gt = gradeText(gs);
-    SEARCH_INDEX.push({ rank: 1, label: i.name, extra: `${i.tag} ${i.tagline}`, island: i, gt, tab: "標準", kind: "島嶼" });
+    SEARCH_INDEX.push({ rank: 1, label: i.name, extra: `${i.tag} ${i.tagline}`, island: i, gt, tab: "順序", kind: "島嶼" });
     i.sequence.forEach((s, k) => SEARCH_INDEX.push({
       rank: 0, label: s.unit, extra: `${s.topics} ${s.activity}`, island: i, key: `${i.id}-${k + 1}`,
       gt: gradeName[s.grade], tab: "順序", kind: "單元"
@@ -663,7 +693,7 @@
   buildMap(); refresh();
   const h = location.hash.slice(1); if (byId[h]) openIsland(h);
 
-  /* ---------- 手機版 (< 768px) HUD 精簡與折疊面板控制 ---------- */
+  /* ---------- 窄螢幕與手機橫向的收合式導覽列，與 style.css 同步 ---------- */
   const hudLeft = $(".hud-left");
   const brandBar = $(".brand-bar");
   const sceneControls = $(".scene-controls");
@@ -684,7 +714,7 @@
     userChip && audioToggleBtn && resultBtn && leaderboardBtn &&
     mobileTopActions && mobileToolsToggleBtn && mobileToolsPanel && mobileUserActions
   ) {
-    const mobileMql = window.matchMedia("(max-width: 767px)");
+    const mobileMql = window.matchMedia("(max-width: 1100px), (max-height: 600px)");
     const setMobileToolsOpen = (open) => {
       mobileToolsPanel.hidden = !open;
       mobileToolsToggleBtn.setAttribute("aria-expanded", String(open));

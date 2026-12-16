@@ -1,4 +1,7 @@
-/* 學習成果：RPG 角色紙娃娃換裝工作台 ＋ 裝備圖鑑 ＋ 資訊素養雷達圖（收合區） */
+import { dream } from './theme.js';
+import { mark } from "./voyageArt.js";
+
+/* 學習成果：RPG 角色紙娃娃換裝工作台 ＋ 裝備圖鑑 ＋ 資訊素養雷達圖 */
 (() => {
   const ISLANDS = window.ISLANDS;
   const AV = window.AvatarSystem;
@@ -8,78 +11,149 @@
   let shopFilter = "all";
   let armedId = null, armTimer = null;
 
-  const TABS = [
+  const TABS = dream ? ([
+    { id: "look", label: "基礎造型", icon: "portrait" },
+    { id: "shop", label: "神裝商店", icon: "shop" },
+    { id: "quests", label: "榮譽任務", icon: "trophy" },
+    { id: "progress", label: "成果徽章", icon: "chart" }
+  ]) : ([
     { id: "look", label: "💇 基礎造型" },
     { id: "shop", label: "🛍️ 神裝商店" },
-    { id: "quests", label: "🏆 榮譽獎勵任務" }
-  ];
+    { id: "quests", label: "🏆 榮譽獎勵任務" },
+    { id: "progress", label: "📊 成果徽章" }
+  ]);
 
-  const SHOP_FILTERS = [
+  const SHOP_FILTERS = dream ? ([
+    { id: "all", label: "全部" },
+    { id: "owned", label: "已擁有" },
+    { id: "exclusive", label: "專屬裝備" },
+    { id: "head", label: "頭飾" },
+    { id: "top", label: "服裝" },
+    { id: "weapon", label: "手持" },
+    { id: "back", label: "背飾" },
+    { id: "extra", label: "夥伴／場景" }
+  ]) : ([
     { id: "all", label: "🌟 全部" },
+    { id: "owned", label: "✅ 已擁有" },
     { id: "exclusive", label: "👑 專屬裝備" },
     { id: "head", label: "🎩 頭飾" },
     { id: "top", label: "👕 服裝" },
     { id: "weapon", label: "⚔️ 手持" },
     { id: "back", label: "🪽 背飾" },
     { id: "extra", label: "🐾 寵/背/坐" }
-  ];
+  ]);
 
   const wrap = document.createElement("div");
   wrap.id = "resultModal"; wrap.className = "modal-wrap hidden pointer-events-none";
   wrap.hidden = true;
   wrap.setAttribute("aria-hidden", "true");
-  wrap.innerHTML = `<div class="modal result-modal av-modal" role="dialog" aria-modal="true" aria-labelledby="resTitle">
-    <button class="close" id="resClose" aria-label="關閉">✕</button>
-    <div class="res-head av-head">
-      <div class="res-head-row">
-        <div><h2 id="resTitle">🧙 我的冒險角色與學習成果</h2><p id="resWho"></p></div>
-        <button type="button" class="res-to-lb-btn" id="resToLbBtn">🏅 切換年級風雲榜</button>
-      </div>
-    </div>
-    <div class="av-workbench">
-      <section class="av-stage-col" aria-label="角色展示台">
-        <div class="av-stage" id="avStage"></div>
-        <div class="av-preset-lock-area" id="avPresetLockArea"></div>
-        <div class="av-idcard">
-          <div class="av-name" id="avName"></div>
-          <div class="av-title-badge" id="avTitle"></div>
-          <div class="av-title-next" id="avTitleNext"></div>
+  if (dream) {
+    wrap.innerHTML = `<div class="modal result-modal av-modal" role="dialog" aria-modal="true" aria-labelledby="resTitle">
+      <button class="close" id="resClose" aria-label="關閉">✕</button>
+      <div class="res-head av-head">
+        <div class="res-head-row">
+          <div><h2 id="resTitle">我的學習成果</h2><p id="resWho"></p></div>
+          <button type="button" class="res-to-lb-btn" id="resToLbBtn">${mark("trophy")} 年級風雲榜</button>
         </div>
-        <div class="av-wallet" id="avWallet"></div>
-        <button type="button" class="av-download-btn" id="avDownloadBtn">📸 下載角色戰績卡</button>
-      </section>
-      <section class="av-side-col" aria-label="戰績與更衣室">
-        <div id="avDressingLockBanner" class="av-lock-status-banner" hidden></div>
-        <div class="av-rpg-bars" id="avBars"></div>
-        <div class="av-tabs" role="tablist" id="avTabs">${TABS.map((t) => `<button type="button" role="tab" class="av-tab" data-tab="${t.id}">${t.label}</button>`).join("")}</div>
-        <div class="av-shop-filters" id="avShopFilters" hidden>${SHOP_FILTERS.map((f) => `<button type="button" class="av-filter-pill" data-filter="${f.id}">${f.label}</button>`).join("")}</div>
-        <div class="av-tab-hint" id="avHint"></div>
-        <div class="av-grid" id="avGrid"></div>
-        <details class="av-legacy" id="avLegacy">
-          <summary>📊 資訊素養七向度雷達圖 ＆ 🏅 徽章牆</summary>
-          <div class="res-body">
-            <div id="resBadgesLockBanner" class="av-lock-status-banner" hidden></div>
-            <div class="radar-box"><canvas id="radarCanvas" aria-label="資訊素養七向度雷達圖" role="img"></canvas></div>
-            <p class="res-note">每個向度對應一座島，顯示該島的<b>測驗完成度（%）</b>（依各單元易／中／難及格通關數 ÷ 總關卡數計算；「🔬 微實作已通關」徽章獨立計算，不覆蓋測驗百分比）。</p>
-            <div id="resList" class="res-list"></div>
-            <h3>🏅 我的徽章牆</h3>
-            <div id="resBadges" class="res-badges"></div>
+      </div>
+      <div class="av-tabs" role="tablist" aria-label="角色與學習成果" id="avTabs">${TABS.map((t) => `<button type="button" role="tab" class="av-tab" data-tab="${t.id}">${mark(t.icon)}${t.label}</button>`).join("")}</div>
+      <div class="av-workbench">
+        <section class="av-stage-col" aria-label="角色展示台">
+          <div class="av-stage" id="avStage"></div>
+          <div class="av-preset-lock-area" id="avPresetLockArea"></div>
+          <div class="av-idcard">
+            <div class="av-title-badge" id="avTitle"></div>
+            <div class="av-title-next" id="avTitleNext"></div>
           </div>
-        </details>
-      </section>
-    </div>
-    <div class="av-confirm-backdrop hidden pointer-events-none" id="avLockConfirmModal" role="dialog" aria-modal="true" aria-labelledby="avLockConfirmTitle" hidden>
-      <div class="av-confirm-card">
-        <h3 id="avLockConfirmTitle">🔒 確定選定專屬角色？</h3>
-        <div class="av-confirm-preview" id="avLockConfirmPreview"></div>
-        <p class="av-confirm-msg" id="avLockConfirmMsg"></p>
-        <div class="av-confirm-actions">
-          <button type="button" class="av-confirm-cancel" id="avLockCancelBtn">先再看看</button>
-          <button type="button" class="av-confirm-ok" id="avLockOkBtn">🔒 確定鎖定</button>
+          <div class="av-wallet" id="avWallet"></div>
+          <button type="button" class="av-download-btn" id="avDownloadBtn">📸 下載角色戰績卡</button>
+        </section>
+        <section class="av-side-col" aria-label="戰績與更衣室">
+          <div class="av-rpg-bars" id="avBars"></div>
+          <div id="avDressingLockBanner" class="av-lock-status-banner" hidden></div>
+          <div class="av-shop-filters" id="avShopFilters" hidden>${SHOP_FILTERS.map((f) => `<button type="button" class="av-filter-pill" data-filter="${f.id}">${f.label}</button>`).join("")}</div>
+          <div class="av-tab-hint" id="avHint"></div>
+          <div class="av-grid" id="avGrid"></div>
+          <section class="av-legacy" id="avProgress" hidden>
+            <div class="res-body">
+              <h3>資訊素養七向度雷達圖</h3>
+              <p class="err" id="radarStatus" hidden>暫時無法載入圖表，請查看下方各島的完成度。</p>
+              <div class="radar-box"><canvas id="radarCanvas" aria-label="資訊素養七向度雷達圖" role="img"></canvas></div>
+              <p class="res-note">每座島的完成度依通過的難度關卡占比計算。微實作徽章另外記錄。</p>
+              <div id="resList" class="res-list"></div>
+              <h3>🏅 我的徽章牆</h3>
+              <div id="resBadges" class="res-badges"></div>
+            </div>
+          </section>
+        </section>
+      </div>
+      <div class="av-confirm-backdrop hidden pointer-events-none" id="avLockConfirmModal" role="dialog" aria-modal="true" aria-labelledby="avLockConfirmTitle" hidden>
+        <div class="av-confirm-card">
+          <h3 id="avLockConfirmTitle">🔒 確定選定專屬角色？</h3>
+          <div class="av-confirm-preview" id="avLockConfirmPreview"></div>
+          <p class="av-confirm-msg" id="avLockConfirmMsg"></p>
+          <div class="av-confirm-actions">
+            <button type="button" class="av-confirm-cancel" id="avLockCancelBtn">先再看看</button>
+            <button type="button" class="av-confirm-ok" id="avLockOkBtn">🔒 確定鎖定</button>
+          </div>
         </div>
       </div>
-    </div>
-  </div>`;
+    </div>`;
+  } else {
+    wrap.innerHTML = `<div class="modal result-modal av-modal" role="dialog" aria-modal="true" aria-labelledby="resTitle">
+      <button class="close" id="resClose" aria-label="關閉">✕</button>
+      <div class="res-head av-head">
+        <div class="res-head-row">
+          <div><h2 id="resTitle">🧙 我的冒險角色與學習成果</h2><p id="resWho"></p></div>
+          <button type="button" class="res-to-lb-btn" id="resToLbBtn">🏅 切換年級風雲榜</button>
+        </div>
+      </div>
+      <div class="av-workbench">
+        <section class="av-stage-col" aria-label="角色展示台">
+          <div class="av-stage" id="avStage"></div>
+          <div class="av-preset-lock-area" id="avPresetLockArea"></div>
+          <div class="av-idcard">
+            <div class="av-name" id="avName"></div>
+            <div class="av-title-badge" id="avTitle"></div>
+            <div class="av-title-next" id="avTitleNext"></div>
+          </div>
+          <div class="av-wallet" id="avWallet"></div>
+          <button type="button" class="av-download-btn" id="avDownloadBtn">📸 下載角色戰績卡</button>
+        </section>
+        <section class="av-side-col" aria-label="戰績與更衣室">
+          <div id="avDressingLockBanner" class="av-lock-status-banner" hidden></div>
+          <div class="av-rpg-bars" id="avBars"></div>
+          <div class="av-tabs" role="tablist" id="avTabs">${TABS.map((t) => `<button type="button" role="tab" class="av-tab" data-tab="${t.id}">${t.label}</button>`).join("")}</div>
+          <div class="av-shop-filters" id="avShopFilters" hidden>${SHOP_FILTERS.map((f) => `<button type="button" class="av-filter-pill" data-filter="${f.id}">${f.label}</button>`).join("")}</div>
+          <div class="av-tab-hint" id="avHint"></div>
+          <div class="av-grid" id="avGrid"></div>
+          <details class="av-legacy" id="avLegacy">
+            <summary>📊 資訊素養七向度雷達圖 ＆ 🏅 徽章牆</summary>
+            <div class="res-body">
+              <div id="resBadgesLockBanner" class="av-lock-status-banner" hidden></div>
+              <p class="err" id="radarStatus" hidden>暫時無法載入圖表，請查看下方各島的完成度。</p>
+              <div class="radar-box"><canvas id="radarCanvas" aria-label="資訊素養七向度雷達圖" role="img"></canvas></div>
+              <p class="res-note">每個向度對應一座島，顯示該島的<b>測驗完成度（%）</b>（依各單元易／中／難及格通關數 ÷ 總關卡數計算；「🔬 微實作已通關」徽章獨立計算，不覆蓋測驗百分比）。</p>
+              <div id="resList" class="res-list"></div>
+              <h3>🏅 我的徽章牆</h3>
+              <div id="resBadges" class="res-badges"></div>
+            </div>
+          </details>
+        </section>
+      </div>
+      <div class="av-confirm-backdrop hidden pointer-events-none" id="avLockConfirmModal" role="dialog" aria-modal="true" aria-labelledby="avLockConfirmTitle" hidden>
+        <div class="av-confirm-card">
+          <h3 id="avLockConfirmTitle">🔒 確定選定專屬角色？</h3>
+          <div class="av-confirm-preview" id="avLockConfirmPreview"></div>
+          <p class="av-confirm-msg" id="avLockConfirmMsg"></p>
+          <div class="av-confirm-actions">
+            <button type="button" class="av-confirm-cancel" id="avLockCancelBtn">先再看看</button>
+            <button type="button" class="av-confirm-ok" id="avLockOkBtn">🔒 確定鎖定</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
   document.body.appendChild(wrap);
   const $ = (s) => wrap.querySelector(s);
   const isOpen = () => wrap.classList.contains("show");
@@ -95,6 +169,8 @@
     cm.hidden = true;
   };
   const close = () => {
+    clearTimeout(armTimer);
+    armedId = null;
     closeConfirm();
     wrap.classList.remove("show");
     wrap.classList.add("hidden", "pointer-events-none");
@@ -175,7 +251,7 @@
   function openLockConfirm(st) {
     const styleObj = AV.HAIR_STYLES.find((h) => h.id === st.look.hair) || AV.HAIR_STYLES[0];
     $("#avLockConfirmPreview").innerHTML = AV.renderLookThumb(st.look);
-    $("#avLockConfirmMsg").textContent = `確定要選定【${styleObj.name}】作為你的專屬造型嗎？選定後基礎角色將永久鎖定，但之後仍可自由更換帽子、衣服、武器、寵物與表情！`;
+    $("#avLockConfirmMsg").textContent = st.reselectAllowed ? "確認更換基礎造型？成績、星幣、兌換券與裝備所有權會保留。原角色專屬裝備會自動卸下，仍保留在已擁有清單。" : `確定要選定【${styleObj.name}】作為你的專屬造型嗎？選定後基礎角色將永久鎖定，但之後仍可自由更換帽子、衣服、武器、寵物與表情！`;
     const cm = $("#avLockConfirmModal");
     if (cm) {
       cm.hidden = false;
@@ -193,22 +269,23 @@
     stage.innerHTML = AV.renderAvatar(st, { cls: "av-stage-svg", label: `${p.name} 的 Q 版角色` });
     stage.classList.remove("pop"); void stage.offsetWidth; stage.classList.add("pop");
 
-    const isLocked = typeof AV.isAvatarLocked === "function"
-      ? AV.isAvatarLocked(st)
-      : Boolean(st && st.presetLocked === true && st.presetId);
+    const isLocked = checkAvatarLocked(st);
     const curStyle = AV.HAIR_STYLES.find((h) => h.id === st.look.hair) || AV.HAIR_STYLES[0];
     const lockArea = $("#avPresetLockArea");
     if (lockArea) {
       if (isLocked) {
-        lockArea.innerHTML = `<div class="av-preset-locked-badge">✅ 已選定專屬角色：<b>${esc(curStyle.name)}</b></div>`;
+        const label = dream ? "已鎖定 · " : "✅ 已選定專屬角色 ";
+        lockArea.innerHTML = `<div class="av-preset-locked-badge">${label}<b>${esc(curStyle.name)}</b></div>`;
       } else {
-        lockArea.innerHTML = `<button type="button" class="av-lock-preset-btn" id="avLockPresetBtn">🔒 確定選定此造型（選定後不可更換）</button>`;
-        const lockBtn = $("#avLockPresetBtn");
-        if (lockBtn) lockBtn.onclick = () => openLockConfirm(AV.getState());
+        const label = st.reselectAllowed ? "確認更換造型（保留獎勵）" : "確定選定此造型（不可更換）";
+        lockArea.innerHTML = `<button type="button" class="av-lock-preset-btn" id="avLockPresetBtn">${dream ? "" : "🔒 "}${label}</button>`;
+        $("#avLockPresetBtn").onclick = () => openLockConfirm(AV.getState());
       }
     }
+    if (!dream) {
+      $("#avName").innerHTML = `<b>${esc(p.name)}</b><span>${esc(who)}</span>`;
+    }
 
-    $("#avName").innerHTML = `<b>${esc(p.name)}</b><span>${esc(who)}</span>`;
     const t = AV.title(qs.totalScore);
     const citadelHonors = typeof AV.getCitadelHonorsSummary === "function"
       ? AV.getCitadelHonorsSummary(st.citadelTokens || [])
@@ -221,9 +298,15 @@
       ? `<span class="track"><i style="width:${t.pct}%"></i></span><small>再 ${t.need} 分晉升「${t.next.icon} ${esc(t.next.name)}」</small>`
       : `<small>🌟 已達最高稱號，你就是資訊島的傳奇！</small>`;
     const T = AV.TIERS;
-    $("#avWallet").innerHTML = ["easy", "medium", "hard"].map((k) =>
-      `<span class="av-cap cap-${k}" title="通過「${T[k].diffName}」測驗累計 ${w.earned[k]} 張，已使用 ${w.used[k]} 張">🎟️ ${T[k].short}<b>${w.avail[k]}</b></span>`).join("")
-      + `<span class="av-cap cap-star" title="累積總星幣 ${w.coinsEarned} 枚（含榮譽獎勵 +${w.bonusCoinsEarned || 0} ⭐），已花費 ${w.spent} 枚">⭐ 探索星幣<b>${w.coins}</b></span>`;
+    if (dream) {
+      $("#avWallet").innerHTML = ["easy", "medium", "hard"].map((k) =>
+        `<span class="av-cap cap-${k}" title="${T[k].short}累計 ${w.earned[k]} 張，已使用 ${w.used[k]} 張"><span class="av-ticket">${T[k].short}</span><b>${w.avail[k]}</b></span>`).join("")
+        + `<span class="av-cap cap-star" title="累積總星幣 ${w.coinsEarned} 枚（含榮譽獎勵 +${w.bonusCoinsEarned || 0} ⭐），已花費 ${w.spent} 枚"><span>★ 星幣</span><b>${w.coins}</b></span>`;
+    } else {
+      $("#avWallet").innerHTML = ["easy", "medium", "hard"].map((k) =>
+        `<span class="av-cap cap-${k}" title="通過「${T[k].diffName}」測驗累計 ${w.earned[k]} 張，已使用 ${w.used[k]} 張">🎟️ ${T[k].short}<b>${w.avail[k]}</b></span>`).join("")
+        + `<span class="av-cap cap-star" title="累積總星幣 ${w.coinsEarned} 枚（含榮譽獎勵 +${w.bonusCoinsEarned || 0} ⭐），已花費 ${w.spent} 枚">⭐ 探索星幣<b>${w.coins}</b></span>`;
+    }
   }
 
   /* ---------------- 右側：RPG 戰績條 ---------------- */
@@ -237,20 +320,44 @@
     const totalStages = qs.totalStages || (qs.totalUnits * 3);
     const passedStages = qs.passedStages ?? 0;
     const compPct = qs.completionPct ?? 0;
-    $("#avBars").innerHTML = bar("hp", "🏝️", `全島關卡完成度 (${compPct}%)`, passedStages, totalStages, compPct)
-      + bar("mp", "👑", "滿分皇冠", qs.crowns, qs.maxCrowns)
-      + bar("xp", "📊", "總積分", qs.totalScore, qs.maxScore);
+    if (dream) {
+      $("#avBars").innerHTML = bar("hp", mark("flag"), `全島關卡 ${compPct}%`, passedStages, totalStages, compPct)
+        + bar("mp", mark("trophy"), "滿分皇冠", qs.crowns, qs.maxCrowns)
+        + bar("xp", mark("chart"), "總積分", qs.totalScore, qs.maxScore);
+    } else {
+      $("#avBars").innerHTML = bar("hp", "🏝️", `全島關卡完成度 (${compPct}%)`, passedStages, totalStages, compPct)
+        + bar("mp", "👑", "滿分皇冠", qs.crowns, qs.maxCrowns)
+        + bar("xp", "📊", "總積分", qs.totalScore, qs.maxScore);
+    }
   }
 
   /* ---------------- 右側：更衣室與學習成果鎖定提示橫幅 ---------------- */
   function checkAvatarLocked(st) {
     return typeof AV.isAvatarLocked === "function"
-      ? AV.isAvatarLocked(st)
+      ? (AV.isAvatarLocked(st) && !st.reselectAllowed)
       : Boolean(st && st.presetLocked === true && st.presetId);
   }
 
+  function renderLockBanner(st) {
+    const banner = $("#avDressingLockBanner");
+    banner.hidden = checkAvatarLocked(st);
+    if (banner.hidden) return;
+    if (st.reselectAllowed) {
+      banner.innerHTML = `<div class="av-lsb-body"><div class="av-lsb-title">老師已開放重新選角</div><p class="av-lsb-desc">選定新造型後按確認。原有成績、星幣、兌換券與已兌換裝備都會保留。</p></div>`;
+      return;
+    }
+    banner.innerHTML = `
+      <div class="av-lsb-body">
+        <div class="av-lsb-title">先選造型，再鎖定角色</div>
+        <p class="av-lsb-desc">鎖定前只記錄進度與徽章。星幣和兌換券從鎖定後開始累積，過去的挑戰不補發。</p>
+      </div>
+      ${tab === "look" ? "" : '<button type="button" class="av-lsb-btn is-primary" id="avBannerToLookBtn">前往選角</button>'}`;
+    const select = $("#avBannerToLookBtn");
+    if (select) select.onclick = () => switchTab("look");
+  }
+
   function renderLockBanners(st) {
-    const locked = checkAvatarLocked(st);
+    const locked = checkAvatarLocked(st) || st.reselectAllowed;
     const dressingBanner = $("#avDressingLockBanner");
     if (dressingBanner) {
       if (locked) {
@@ -315,20 +422,30 @@
     }
   }
 
-  /* ---------------- 右側：更衣室圖鑑 ---------------- */
-  function renderHint(w, st) {
-    const T = AV.TIERS;
+  function renderHint(st, w) {
+    if (dream) {
+      wrap.dataset.pane = tab;
+    }
     const locked = checkAvatarLocked(st);
-    const lockPrefix = locked ? "" : "🔒 尚未鎖定角色（僅累積徽章模式，目前餘額為 0）｜";
-    const presetStyle = locked ? (AV.HAIR_STYLES.find((h) => h.id === st.presetId) || null) : null;
-    const hint = {
-      look: locked
+    const lockPrefix = !dream ? (locked ? "" : "🔒 尚未鎖定角色（僅累積徽章模式，目前餘額為 0）｜") : undefined;
+    const presetStyle = !dream ? (locked ? (AV.HAIR_STYLES.find((h) => h.id === st.presetId) || null) : null) : undefined;
+    const hint = dream ? ({
+      look: locked ? "基礎造型已鎖定。髮色、表情和裝備可以隨時更換。" : "",
+      shop: locked ? "先點選裝備，再點一次確認兌換。點一下已擁有的裝備就能穿戴或卸下。" : "",
+      quests: "完成連續滿分、全難度制霸、島嶼通關與微實作里程碑，可獲得額外星幣與大師券。重複挑戰同一關不計入連勝。"
+    }) : ({
+      look: st.reselectAllowed ? "老師已開放重新選角。更換造型會保留成績、星幣、兌換券與裝備。" : locked
         ? "🔒 已鎖定專屬基礎角色！表情、髮色與所有已解鎖的專屬／共同裝備皆可 100% 自由混搭。"
         : "💡 免費預覽試穿！選定喜歡的基礎角色後，請點擊左側「確定選定此造型」按鈕鎖定你的專屬角色，開啟星幣與兌換券累積。",
       shop: `${lockPrefix}🛍️ 目前可用：<b>${w.coins} ⭐</b> · 🎟️ 初階 <b>${w.avail.easy}</b> · 進階 <b>${w.avail.medium}</b> · 大師 <b>${w.avail.hard}</b>${presetStyle ? ` ｜ 👑 已解鎖「${esc(presetStyle.name)}」專屬神裝商店` : " ｜ 🔒 鎖定專屬角色後解鎖對應 4 款專屬神裝"}`,
       quests: `${lockPrefix}🏆 完成連續滿分、全難度制霸、島嶼通關與微實作里程碑可領取大量額外星幣與大師券（單一關卡重複刷分不計入連勝）。`
-    };
-    $("#avHint").innerHTML = hint[tab] || hint.look;
+    });
+    if (dream) {
+      $("#avHint").textContent = hint[tab] || "";
+      $("#avHint").hidden = !hint[tab];
+    } else {
+      $("#avHint").innerHTML = tab === "progress" ? "各島完成度、雷達圖與成果徽章" : (hint[tab] || hint.look);
+    }
     const filterBar = $("#avShopFilters");
     if (filterBar) {
       filterBar.hidden = tab !== "shop";
@@ -362,8 +479,8 @@
     const maleHairs = AV.HAIR_STYLES.filter((h) => h.group === "male");
     const femaleHairs = AV.HAIR_STYLES.filter((h) => h.group === "female");
     const cardColor = (h) => (look.hair === h.id ? look.hairColor : (h.defaultColor || look.hairColor));
-    const cardLockState = (h) => (!locked ? "" : (look.hair === h.id ? "chosen" : "locked"));
-    const subHint = locked ? "基礎角色已鎖定" : "點選預覽並至左側確認鎖定";
+    const cardLockState = h => !locked ? "" : (look.hair === h.id ? "chosen" : "locked");
+    const subHint = dream ? (locked ? "基礎角色已鎖定" : "點選預覽造型") : (st.reselectAllowed ? "請選擇新造型並確認更換" : locked ? "基礎角色已鎖定" : "點選預覽並至左側確認鎖定");
     return `<div class="av-look">
       <h4>👦 男生造型 <small class="av-look-sub">${subHint}</small></h4><div class="av-look-row">${maleHairs.map((h) => lookCard("hair", h.id, h.name, AV.renderLookThumb({ ...look, hair: h.id, hairColor: cardColor(h) }), look.hair === h.id, cardLockState(h))).join("")}</div>
       <h4>👧 女生造型 <small class="av-look-sub">${subHint}</small></h4><div class="av-look-row">${femaleHairs.map((h) => lookCard("hair", h.id, h.name, AV.renderLookThumb({ ...look, hair: h.id, hairColor: cardColor(h) }), look.hair === h.id, cardLockState(h))).join("")}</div>
@@ -387,6 +504,7 @@
       return false;
     }
     switch (filterId) {
+      case "owned": return st.unlocked.includes(it.id);
       case "exclusive": return Boolean(it.exclusiveFor);
       case "head": return it.slot === "head" || it.slot === "face";
       case "top": return it.slot === "top" || it.slot === "bottom";
@@ -409,24 +527,39 @@
     else {
       const canCoins = w.coins >= cost.coins;
       const canVouchers = !cost.voucherType || (w.avail[cost.voucherType] || 0) >= cost.vouchers;
-      const can = canCoins && canVouchers;
+      const can = checkAvatarLocked(st) && canCoins && canVouchers;
       btn = armedId === it.id ? `確定花 ${costText} 兌換？` : (can ? `兌換（${costText}）` : `🔒 ${costText}`);
       act = "unlock"; cls = can ? "is-buyable" : "is-locked"; if (!can) dis = " aria-disabled=\"true\"";
     }
     if (armedId === it.id) cls += " is-armed";
-    const exclusiveTag = it.exclusiveFor
+    const exclusiveTag = dream ? (it.exclusiveFor
+      ? `<span class="av-tag exclusive">角色專屬</span>`
+      : "") : (it.exclusiveFor
       ? `<span class="av-tag exclusive">👑 ${esc(it.characterName || "專屬")}神裝</span>`
-      : "";
-    return `<div class="av-card tier-${it.tier}${it.exclusiveFor ? " is-exclusive" : ""} ${cls}" data-id="${it.id}" data-act="${act}" tabindex="0" role="button" aria-label="${esc(it.name)}：${esc(btn)}">
-      ${owned ? "" : `<span class="av-lock" aria-hidden="true">🔒</span>`}
-      <span class="av-thumb">${AV.renderThumb(it.id, st.look)}</span>
-      <div class="av-card-info">
-        <b class="av-card-name">${esc(it.name)}</b>
-        <div class="av-tags">${exclusiveTag}<span class="av-tag ${it.style}">${it.style === "tech" ? "⚡ 科技潮酷" : "🌸 可愛療癒"}</span><span class="av-tag slot">${AV.SLOT_NAME[it.slot]}</span></div>
-        <p class="av-card-desc">${esc(it.desc)}</p>
-      </div>
-      <span class="av-card-btn"${dis}>${btn}</span>
-    </div>`;
+      : "");
+    if (dream) {
+      return `<div class="av-card tier-${it.tier}${it.exclusiveFor ? " is-exclusive" : ""} ${cls}" data-id="${it.id}" data-act="${act}" tabindex="0" role="button" aria-label="${esc(it.name)}：${esc(btn)}">
+        ${owned ? '<span class="av-lock" aria-hidden="true">✓</span>' : ""}
+        <span class="av-thumb">${AV.renderThumb(it.id, st.look)}</span>
+        <div class="av-card-info">
+          <b class="av-card-name">${esc(it.name)}</b>
+          <div class="av-tags">${exclusiveTag}<span class="av-tag ${it.style}">${it.style === "tech" ? "⚡ 科技潮酷" : "🌸 可愛療癒"}</span><span class="av-tag slot">${AV.SLOT_NAME[it.slot]}</span></div>
+          <p class="av-card-desc">${esc(it.desc)}</p>
+        </div>
+        <span class="av-card-btn"${dis}>${btn}</span>
+      </div>`;
+    } else {
+      return `<div class="av-card tier-${it.tier}${it.exclusiveFor ? " is-exclusive" : ""} ${cls}" data-id="${it.id}" data-act="${act}" tabindex="0" role="button" aria-label="${esc(it.name)}：${esc(btn)}">
+        ${owned ? "" : `<span class="av-lock" aria-hidden="true">🔒</span>`}
+        <span class="av-thumb">${AV.renderThumb(it.id, st.look)}</span>
+        <div class="av-card-info">
+          <b class="av-card-name">${esc(it.name)}</b>
+          <div class="av-tags">${exclusiveTag}<span class="av-tag ${it.style}">${it.style === "tech" ? "⚡ 科技潮酷" : "🌸 可愛療癒"}</span><span class="av-tag slot">${AV.SLOT_NAME[it.slot]}</span></div>
+          <p class="av-card-desc">${esc(it.desc)}</p>
+        </div>
+        <span class="av-card-btn"${dis}>${btn}</span>
+      </div>`;
+    }
   }
 
   function renderQuestsTab(st) {
@@ -434,15 +567,18 @@
     if (!bp) return `<p class="res-note">暫無法載入榮譽獎勵進度。</p>`;
     const pPct = Math.min(100, Math.round((bp.perfectStreak.current / bp.perfectStreak.target) * 100));
     const hPct = Math.min(100, Math.round((bp.highScoreStreak.current / bp.highScoreStreak.target) * 100));
-    const lockNotice = bp.locked
-      ? ""
-      : `<div class="av-quest-lock-note">🔒 目前尚未鎖定專屬角色：以下僅預覽目標與進度。請先至「💇 基礎造型」選定並鎖定角色，往後新完成的挑戰才會累計額外星幣與大師券！</div>`;
+    const stageLabel = token => {
+      const [key, diff] = token.split(":");
+      const [islandId, unit] = key.split("-");
+      const course = ISLANDS.find(i => i.id === islandId)?.sequence[Number(unit) - 1];
+      const level = window.Quiz?.DIFF_NAME[diff];
+      return course && level ? `${course.unit}（${level}）` : "已完成關卡";
+    };
     const formatStageList = (arr) => arr.length
-      ? arr.map((tok) => `<code>${esc(tok)}</code>`).join(" ")
+      ? arr.map(token => esc(stageLabel(token))).join("、")
       : `<span class="av-q-empty">尚無累積關卡</span>`;
 
     return `<div class="av-quests">
-      ${lockNotice}
       <div class="av-quest-summary">
         <span>🏆 已領取額外獎勵總計：<b>+${bp.totalBonusCoins} ⭐ 星幣</b>${bp.totalBonusHardVouchers > 0 ? ` ＋ <b>+${bp.totalBonusHardVouchers} 🎟️ 大師券</b>` : ""}</span>
       </div>
@@ -453,7 +589,7 @@
             <b>🔥 三連滿分王</b>
             <span class="av-qc-reward">+50 ⭐ 星幣（可重複）</span>
           </div>
-          <p class="av-qc-desc">連續通過 <b>3 個不同關卡</b>（<code>unitId:difficulty</code> 不可與本輪重複）且皆獲得 <b>100 分</b>；任一次未達 100 分連勝歸零。</p>
+          <p class="av-qc-desc">連續通過 <b>3 個不同關卡</b>（同一單元的不同難度各算一關）且皆獲得 <b>100 分</b>；任一次未達 100 分連勝歸零。</p>
           <div class="av-qc-bar"><i style="width:${pPct}%"></i><span>${bp.perfectStreak.current} / ${bp.perfectStreak.target} 關</span></div>
           <div class="av-qc-meta">本輪已計數：${formatStageList(bp.perfectStreak.stages)} ｜ 已觸發 <b>${bp.perfectStreak.triggerCount}</b> 次</div>
         </article>
@@ -507,6 +643,15 @@
 
   function renderGrid(st, w) {
     const grid = $("#avGrid");
+    grid.hidden = tab === "progress";
+    if (dream) {
+      $("#avProgress").hidden = !grid.hidden;
+    }
+    if (grid.hidden) {
+      if (!dream) $("#avLegacy").open = true;
+      renderProgress();
+      return;
+    }
     grid.classList.toggle("is-look", tab === "look");
     grid.classList.toggle("is-quests", tab === "quests");
     if (tab === "look") { grid.innerHTML = renderLookTab(st); return; }
@@ -516,12 +661,20 @@
       grid.innerHTML = `<div class="av-shop-empty-lock">🔒 請先至「💇 基礎造型」選定並鎖定專屬角色，即可解鎖並購買該角色的 4 款專屬神裝！<br><button type="button" class="av-lsb-btn is-primary" id="avEmptyGoLookBtn">🧙 立即前往選角</button></div>`;
       const goBtn = $("#avEmptyGoLookBtn");
       if (goBtn) {
-        goBtn.onclick = () => { tab = "look"; armedId = null; render(); };
+        if (dream) {
+          goBtn.onclick = () => switchTab("look");
+        } else {
+          goBtn.onclick = () => { tab = "look"; armedId = null; render(); };
+        }
       }
       return;
     }
     if (filtered.length === 0) {
-      grid.innerHTML = `<div class="av-shop-empty-lock">目前此分類暫無可顯示的裝備，試試切換其他分類吧！</div>`;
+      if (dream) {
+        grid.innerHTML = `<div class="av-shop-empty-lock">${shopFilter === "owned" ? "目前還沒有裝備。到「全部」挑選第一件裝備吧！" : "這個分類還沒有裝備，試試其他分類吧！"}</div>`;
+      } else {
+        grid.innerHTML = `<div class="av-shop-empty-lock">目前此分類暫無可顯示的裝備，試試切換其他分類吧！</div>`;
+      }
       return;
     }
     // 專屬神裝優先排在前面，其次依價格由低到高排列
@@ -531,35 +684,48 @@
       if (aEx !== bEx) return aEx - bEx;
       return (Number(a.price) || 0) - (Number(b.price) || 0);
     });
+    // 確認兌換與換裝時會重新繪製清單，鍵盤焦點留在原商品。
+    const focused = grid.contains(document.activeElement) && document.activeElement.dataset.id;
     grid.innerHTML = sorted.map((it) => itemCard(it, st, w)).join("");
+    if (focused) grid.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
 
   function render() {
     if (!Store.profile) return;
     const st = AV.getState(), qs = AV.quizStats(), w = AV.wallet(st, qs);
     renderStage(st, qs, w);
-    renderLockBanners(st);
+    if (dream) renderLockBanner(st);
+    else renderLockBanners(st);
     renderBars(qs);
-    renderHint(w, st);
+    renderHint(st, w);
     renderGrid(st, w);
-    if ($("#avLegacy").open) renderLegacy();
+    if (!dream) {
+      if (tab !== "progress" && $("#avLegacy").open) renderProgress();
+    }
   }
 
   /* ---------------- 互動：分頁 / 分類篩選 / 捏臉 / 解鎖 / 穿戴 ---------------- */
+  function switchTab(next) {
+    tab = next;
+    armedId = null;
+    clearTimeout(armTimer);
+    const st = AV.getState();
+    if (dream) renderLockBanner(st);
+    else renderLockBanners(st);
+    const w = AV.wallet(st);
+    renderHint(st, w);
+    renderGrid(st, w);
+    if (dream) $(".av-workbench").scrollTop = 0;
+  }
   $("#avTabs").addEventListener("click", (e) => {
     const b = e.target.closest(".av-tab");
-    if (!b) return;
-    tab = b.dataset.tab; armedId = null;
-    const st = AV.getState(), w = AV.wallet(st);
-    renderLockBanners(st); renderHint(w, st); renderGrid(st, w);
+    if (b) switchTab(b.dataset.tab);
   });
   $("#avShopFilters").addEventListener("click", (e) => {
     const f = e.target.closest(".av-filter-pill");
     if (!f) return;
     shopFilter = f.dataset.filter || "all";
-    armedId = null;
-    const st = AV.getState(), w = AV.wallet(st);
-    renderHint(w, st); renderGrid(st, w);
+    switchTab(tab);
   });
 
   function handleCard(card) {
@@ -644,10 +810,9 @@
     }
   });
 
-  /* ---------------- 收合區：雷達圖與徽章牆 ---------------- */
-  function renderLegacy() {
+  /* ---------------- 成果徽章 ---------------- */
+  function renderProgress() {
     const st = AV.getState();
-    renderLockBanners(st);
     const rows = islandScores();
     $("#resList").innerHTML = rows.map((r) => `<div class="res-row" style="--c:${r.isl.color}">
         <span class="nm">${r.isl.emoji} ${r.isl.name}</span>
@@ -673,9 +838,9 @@
       ? (labBadgesHtml + quizBadgesHtml)
       : `<p class="res-note">還沒有徽章。在支援分級測驗的單元通過「中」可得銀色羅盤徽章、通過「難」可得金色大師徽章，或完成各島「延伸探索」微實作實驗室拿微實作大師徽章！</p>`;
 
-    if (typeof Chart === "undefined") {
-      $(".radar-box").innerHTML = `<p class="err">圖表函式庫載入失敗，請檢查網路連線後重新整理。</p>`; return;
-    }
+    $("#radarStatus").hidden = typeof Chart !== "undefined";
+    $(".radar-box").hidden = !$("#radarStatus").hidden;
+    if (typeof Chart === "undefined") return;
     if (chart) chart.destroy();
     const ctx = $("#radarCanvas").getContext("2d");
     chart = new Chart(ctx, {
@@ -711,7 +876,10 @@
       }
     });
   }
-  $("#avLegacy").addEventListener("toggle", () => { if ($("#avLegacy").open) renderLegacy(); });
+
+  if (!dream) {
+    $("#avLegacy").addEventListener("toggle", () => { if (tab !== "progress" && $("#avLegacy").open) renderProgress(); });
+  }
 
   function open(initialTab) {
     if (!window.Auth.requireLogin()) return;
@@ -729,6 +897,9 @@
     wrap.classList.remove("hidden", "pointer-events-none");
     wrap.setAttribute("aria-hidden", "false");
     wrap.classList.add("show"); render();
+    if (dream) {
+      $(".av-workbench").scrollTop = 0;
+    }
   }
   document.getElementById("resultBtn").addEventListener("click", () => open());
   // 視窗開著時若有新成績或換裝變動，即時更新

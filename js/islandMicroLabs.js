@@ -37,7 +37,7 @@
 
   function readStageProgress() {
     try {
-      const parsed = JSON.parse(localStorage.getItem(stageStorageKey()) || "{}");
+      const parsed = JSON.parse((window.StudentStorage || localStorage).getItem(stageStorageKey()) || "{}");
       return parsed && typeof parsed === "object" ? parsed : {};
     } catch { return {}; }
   }
@@ -47,7 +47,7 @@
     if (!cid) return;
     const prog = readStageProgress();
     prog[cid] = Math.max(Number(prog[cid]) || 0, maxStage);
-    try { localStorage.setItem(stageStorageKey(), JSON.stringify(prog)); } catch (e) { console.warn(e); }
+    try { (window.StudentStorage || localStorage).setItem(stageStorageKey(), JSON.stringify(prog)); } catch (e) { console.warn(e); }
   }
 
   function isLabCompleted(id) {
@@ -57,7 +57,7 @@
       return window.AvatarSystem.isMicroLabCompleted(cid);
     }
     try {
-      const arr = JSON.parse(localStorage.getItem("ii:microlab:guest") || "[]");
+      const arr = JSON.parse((window.StudentStorage || localStorage).getItem("ii:microlab:guest") || "[]");
       return Array.isArray(arr) && arr.includes(cid);
     } catch { return false; }
   }
@@ -67,7 +67,7 @@
       return window.AvatarSystem.getCompletedMicroLabs();
     }
     try {
-      const arr = JSON.parse(localStorage.getItem("ii:microlab:guest") || "[]");
+      const arr = JSON.parse((window.StudentStorage || localStorage).getItem("ii:microlab:guest") || "[]");
       return Array.isArray(arr) ? arr : [];
     } catch { return []; }
   }

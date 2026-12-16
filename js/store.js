@@ -8,12 +8,12 @@
   const GAS_BOOT_TIMEOUT_MS = 8000;
   const GAS_LOGIN_TIMEOUT_MS = 8000;
   const ls = {
-    get(k, def) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn(e); } }
+    get(k, def) { try { const v = (window.StudentStorage || localStorage).getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } },
+    set(k, v) { try { (window.StudentStorage || localStorage).setItem(k, JSON.stringify(v)); } catch (e) { console.warn(e); } }
   };
 
   function getTeacherId() {
-    try { return String(localStorage.getItem(TEACHER_ID_KEY) || "").trim(); } catch { return ""; }
+    return window.StudentStorage?.teacherId || "";
   }
   function normalizeTeacherMeta(m) {
     if (!m || typeof m !== "object" || !m.teacherId) return null;
@@ -35,8 +35,8 @@
       ls.set(TEACHER_META_KEY, meta);
     } else {
       try {
-        localStorage.removeItem(TEACHER_META_KEY);
-        localStorage.removeItem(LEGACY_TEACHER_META_KEY);
+        (window.StudentStorage || localStorage).removeItem(TEACHER_META_KEY);
+        (window.StudentStorage || localStorage).removeItem(LEGACY_TEACHER_META_KEY);
       } catch {}
     }
   }
@@ -96,9 +96,14 @@
   function setTeacherId(teacherId, metaObj = null) {
     const cleanId = String(teacherId || "").trim();
     const prevId = getTeacherId();
+    if (prevId !== cleanId) {
+      Store.logout();
+      document.dispatchEvent(new CustomEvent("ii:logout"));
+      window.StudentStorage.bindTeacher(cleanId);
+    }
     try {
-      if (cleanId) localStorage.setItem(TEACHER_ID_KEY, cleanId);
-      else localStorage.removeItem(TEACHER_ID_KEY);
+      if (cleanId) (window.StudentStorage || localStorage).setItem(TEACHER_ID_KEY, cleanId);
+      else (window.StudentStorage || localStorage).removeItem(TEACHER_ID_KEY);
     } catch (e) { console.warn(e); }
 
     if (metaObj && typeof metaObj === "object" && metaObj.teacherId === cleanId) {
@@ -130,13 +135,13 @@
     return cleanId;
   }
 
-  // 啟動時自動讀取網址參數 ?t=教師ID 並綁定記憶至 localStorage.island_teacher_id
+  // 啟動時自動讀取網址參數 ?t=教師ID 並綁定記憶至 (window.StudentStorage || localStorage).island_teacher_id
   try {
     const urlParams = new URLSearchParams(window.location.search);
     const urlTeacherId = (urlParams.get("t") || "").trim();
     if (urlTeacherId) {
       const prevId = getTeacherId();
-      localStorage.setItem(TEACHER_ID_KEY, urlTeacherId);
+      (window.StudentStorage || localStorage).setItem(TEACHER_ID_KEY, urlTeacherId);
       if (prevId !== urlTeacherId || !cachedCurrentTeacher || cachedCurrentTeacher.teacherId !== urlTeacherId) {
         const matched = cachedTeachersList.find((t) => t && t.teacherId === urlTeacherId);
         if (matched) {
@@ -155,7 +160,7 @@
     : ACTIVE_ISLAND;
   const readActiveIslandRaw = (k) => {
     try {
-      const v = localStorage.getItem(k);
+      const v = (window.StudentStorage || localStorage).getItem(k);
       if (!v) return "";
       const trimmed = String(v).trim();
       if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
@@ -198,7 +203,7 @@
     let quizCount = 0;
     let latestTs = 0;
     (Array.isArray(events) ? events : []).forEach((e) => {
-      if (!e || (e.type && e.type !== "quiz")) return;
+      if (!e || e.legacyProgressOnly || (e.type && e.type !== "quiz")) return;
       const islId = String(e.island || (e.unit ? String(e.unit).split("-")[0] : "")).trim();
       if (!islId) return;
       const rawDiff = e.difficulty || (e.detail && e.detail.difficulty) || "";
@@ -212,7 +217,8 @@
     const scores = Object.values(slotBest);
     const totalScore = scores.reduce((sum, v) => sum + v, 0);
     const crowns = scores.filter((v) => v >= 100).length;
-    return { totalScore, crowns, quizCount, latestTs, slotBest };
+    const baseline = events && events.cloudSummary;
+    return { totalScore: Math.max(totalScore, Number(baseline?.totalScore) || 0), crowns: Math.max(crowns, Number(baseline?.crownCount) || 0), quizCount, latestTs, slotBest };
   }
 
   function parseEvKey(k) {
@@ -235,8 +241,8 @@
     };
 
     try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
+      for (let i = 0; i < (window.StudentStorage || localStorage).length; i++) {
+        const k = (window.StudentStorage || localStorage).key(i);
         if (k && k.startsWith("ii:ev:")) {
           const parsed = parseEvKey(k);
           if (parsed) addCandidate(parsed);
@@ -540,9 +546,9 @@
 
   function clearStudentLocalData(targetProfile, { includeActiveIsland = true, clearLeaderboardCaches = false, altNames = [] } = {}) {
     try {
-      localStorage.removeItem("ii:microlab:guest");
-      localStorage.removeItem("ii:microlab:stages:guest");
-      localStorage.removeItem("ii:citadel:guest");
+      (window.StudentStorage || localStorage).removeItem("ii:microlab:guest");
+      (window.StudentStorage || localStorage).removeItem("ii:microlab:stages:guest");
+      (window.StudentStorage || localStorage).removeItem("ii:citadel:guest");
     } catch {}
     if (!targetProfile || !targetProfile.cls || !targetProfile.name) return;
     const clsStr = String(targetProfile.cls).trim();
@@ -567,7 +573,7 @@
     seatVariants.forEach((sv) => {
       nameVariants.forEach((nameStr) => {
         prefixes.forEach((pref) => {
-          try { localStorage.removeItem(`${pref}${clsStr}-${sv}-${nameStr}`); } catch {}
+          try { (window.StudentStorage || localStorage).removeItem(`${pref}${clsStr}-${sv}-${nameStr}`); } catch {}
         });
       });
     });
@@ -706,12 +712,15 @@
     const grade = String(gradeNum);
     const pObj = { cls: className, seat: Number(seat) || seat, name };
     const evs = ls.get(evKey(pObj), []);
+    evs.cloudSummary = profile.cloudSummary;
     const stats = summarizeQuizEvents(evs);
     const completedProgress = collectAllPassedProgress(pObj);
     const citadelTokens = getCitadelTokens(pObj);
     const honorTokens = citadelTokens.filter((t) => CITADEL_HONOR_TOKENS.has(t));
     const avatarState = ls.get(`ii:avatar:${className}-${Number(seat) || seat}-${name}`, null);
     const payload = {
+      studentToken: profile.studentToken,
+      quizEvents: evs.filter(e => e.type === "quiz" && !e.legacyProgressOnly),
       grade,
       className,
       seat,
@@ -729,6 +738,16 @@
         ...baseAvatar,
         citadelTokens: Array.from(new Set([...(Array.isArray(baseAvatar.citadelTokens) ? baseAvatar.citadelTokens : []), ...citadelTokens])).sort()
       };
+      if (window.AvatarSystem?.wallet) {
+        const passed = { easy: new Set(), medium: new Set(), hard: new Set() };
+        window.CompletionCenter?.extractPassedStageSet(evs).forEach(token => {
+          const [unit, diff] = token.split(":");
+          passed[diff]?.add(unit);
+        });
+        const balance = window.AvatarSystem.wallet(baseAvatar, { passed });
+        clonedAvatar.starCoins = balance.coins;
+        clonedAvatar.vouchers = { ...balance.avail };
+      }
       if (clonedAvatar.presetLocked !== true) {
         clonedAvatar.presetLocked = false;
         clonedAvatar.presetId = "";
@@ -826,6 +845,24 @@
     }
   }
 
+  function rejectStudentSession(data, payload) {
+    if (data?.status !== "student_session_expired" || String(payload.teacherId || "") !== getTeacherId()) return;
+    const p = Store.profile;
+    if (p && payload.teacherId === getTeacherId() && String(payload.className || payload.cls) === p.cls && Number(payload.seat) === Number(p.seat) && payload.studentToken === p.studentToken) {
+      clearStudentLocalData(p, { clearLeaderboardCaches: true });
+      Store.logout();
+      document.dispatchEvent(new CustomEvent("ii:logout"));
+      window.Auth?.show();
+      window.AvatarSystem?.toast("學生資料已重設，請重新登入。", "warn");
+    }
+    for (const queue of [LB_PENDING, AV_PENDING]) {
+      const pending = ls.get(queue, {});
+      for (const [key, item] of Object.entries(pending)) {
+        if (item.studentToken === payload.studentToken) delete pending[key];
+      }
+      ls.set(queue, pending);
+    }
+  }
   async function postLeaderboardPayload(url, payload) {
     // text/plain;charset=utf-8 可避開瀏覽器 CORS 預檢 (OPTIONS)，讓 GAS doPost 順利接收
     const r = await fetchWithTimeout(url, {
@@ -835,6 +872,7 @@
     }, GAS_TIMEOUT_MS);
     if (!r.ok) throw new Error("伺服器回應 " + r.status);
     const data = await r.json();
+    rejectStudentSession(data, payload);
     if (!data || data.status !== "ok") {
       throw new Error((data && data.message) || "風雲榜寫入失敗");
     }
@@ -848,7 +886,9 @@
       body: JSON.stringify(payload)
     }, timeoutMs);
     if (!r.ok) throw new Error("伺服器回應 " + r.status);
-    return await r.json();
+    const data = await r.json();
+    rejectStudentSession(data, payload);
+    return data;
   }
 
   async function fetchGasBoot(explicitTeacherId, { force = false } = {}) {
@@ -877,6 +917,7 @@
         if (!json || json.status !== "ok") {
           throw new Error((json && json.message) || "GAS Boot 回應格式錯誤");
         }
+        if (tid !== getTeacherId()) return null;
         const serverTeacher = (json.currentTeacher && typeof json.currentTeacher === "object")
           ? json.currentTeacher
           : ((json.teacherInfo && typeof json.teacherInfo === "object") ? json.teacherInfo : null);
@@ -927,6 +968,7 @@
         if (!json || json.status !== "ok") {
           throw new Error((json && json.message) || "GAS 回應格式錯誤");
         }
+        if (tid !== getTeacherId()) return null;
         const serverTeacher = (json.currentTeacher && typeof json.currentTeacher === "object")
           ? json.currentTeacher
           : ((json.teacherInfo && typeof json.teacherInfo === "object") ? json.teacherInfo : null);
@@ -951,7 +993,7 @@
 
   async function uploadLeaderboardScore(profile, quizMeta, opts = {}) {
     const built = buildLeaderboardPayload(profile || Store.profile);
-    if (!built) return { ok: false, skipped: true };
+    if (!built || (profile?.teacherId !== undefined && profile.teacherId !== getTeacherId())) return { ok: false, skipped: true };
     const url = getLeaderboardUrl();
     if (!url) return { ok: false, offline: true };
 
@@ -965,6 +1007,7 @@
       if (quizMeta.unitId) payloadToSend.unitId = String(quizMeta.unitId);
       if (quizMeta.difficulty) payloadToSend.difficulty = String(quizMeta.difficulty);
       payloadToSend.wrongQuestions = wrongQuestions;
+      payloadToSend.quizAttemptId = quizMeta.quizAttemptId || "";
     }
 
     // 智慧去重上傳：非強制補送、無錯題、總積分/皇冠未超越且已完成單元清單未變動時才略過
@@ -973,6 +1016,7 @@
     if (
       !forceUpload &&
       !hasWrongQuestions &&
+      !quizMeta &&
       lastSynced &&
       built.payload.totalScore <= (Number(lastSynced.totalScore) || 0) &&
       built.payload.crownCount <= (Number(lastSynced.crownCount) || 0) &&
@@ -987,6 +1031,7 @@
 
     try {
       const data = await postLeaderboardPayload(url, payloadToSend);
+      if (tid !== getTeacherId()) return { ok: true, data };
       clearPendingLeaderboard(pendingKey, seq);
       markLeaderboardSynced(built.studentKey, built.payload, tid);
       return { ok: true, data };
@@ -996,7 +1041,13 @@
     }
   }
 
-  async function flushLeaderboardPending() {
+  let leaderboardFlush = null;
+  function flushLeaderboardPending() {
+    if (leaderboardFlush) return leaderboardFlush;
+    leaderboardFlush = doFlushLeaderboardPending().finally(() => { leaderboardFlush = null; });
+    return leaderboardFlush;
+  }
+  async function doFlushLeaderboardPending() {
     const url = getLeaderboardUrl();
     if (!url) return 0;
     const pending = ls.get(LB_PENDING, {});
@@ -1004,7 +1055,8 @@
     let flushed = 0;
     const currentTid = getTeacherId();
     for (const [pendingKey, it] of entries) {
-      if (!it || !it.className || !it.seat || !it.name) continue;
+      if (currentTid !== getTeacherId()) break;
+      if (!it || !it.studentToken || !it.className || !it.seat || !it.name) continue;
       const baseStudentKey = buildStudentKey(it.grade || parseGradeFromCls(it.className), it.className, it.seat);
       const wrongQuestions = Array.isArray(it.wrongQuestions) ? it.wrongQuestions : [];
       const hasWrongQuestions = wrongQuestions.length > 0;
@@ -1026,11 +1078,14 @@
         name: String(it.name),
         totalScore: Math.max(0, Math.round(Number(it.totalScore) || 0)),
         crownCount: Math.max(0, Math.round(Number(it.crownCount) || 0)),
-        completedProgress
+        completedProgress,
+        studentToken: it.studentToken
       };
       const effTid = String(it.teacherId || currentTid || "").trim();
       if (effTid) payload.teacherId = effTid;
+      if (Array.isArray(it.quizEvents)) payload.quizEvents = it.quizEvents;
       if (it.avatar && typeof it.avatar === "object") payload.avatar = it.avatar;
+      if (it.quizAttemptId) payload.quizAttemptId = it.quizAttemptId;
       if (it.unitId) payload.unitId = String(it.unitId);
       if (it.difficulty) payload.difficulty = String(it.difficulty);
       if (hasWrongQuestions) payload.wrongQuestions = wrongQuestions;
@@ -1039,6 +1094,7 @@
       const curProgSig = completedProgress.join(",");
       if (
         !hasWrongQuestions &&
+        !it.quizEvents && !it.avatar &&
         lastSynced &&
         payload.totalScore <= (Number(lastSynced.totalScore) || 0) &&
         payload.crownCount <= (Number(lastSynced.crownCount) || 0) &&
@@ -1049,6 +1105,7 @@
       }
       try {
         await postLeaderboardPayload(url, payload);
+        if (currentTid !== getTeacherId()) break;
         clearPendingLeaderboard(pendingKey, it.seq);
         markLeaderboardSynced(baseStudentKey, payload, effTid);
         flushed++;
@@ -1066,7 +1123,7 @@
       if (window.AvatarSystem && typeof window.AvatarSystem.clearStudentState === "function") {
         window.AvatarSystem.clearStudentState(profile, { resetGuest: true });
       } else {
-        try { localStorage.removeItem(`ii:avatar:${profile.cls}-${profile.seat}-${profile.name}`); } catch {}
+        try { (window.StudentStorage || localStorage).removeItem(`ii:avatar:${profile.cls}-${profile.seat}-${profile.name}`); } catch {}
       }
       if (typeof window.updateAllIslandArchitectures === "function") {
         window.updateAllIslandArchitectures({ animateUpgrade: false });
@@ -1076,6 +1133,7 @@
     const key = evKey(profile);
     const badgeKey = `ii:badges:${profile.cls}-${profile.seat}-${profile.name}`;
 
+    const localHistory = ls.get(key, []).filter(e => !e.restoredFromCloud && !e.legacyProgressOnly);
     // 以雲端回傳資料為基準，先清除本機可能殘留的舊測驗/徽章/穿搭快取避免污染
     clearStudentLocalData(profile, { includeActiveIsland: false });
 
@@ -1102,10 +1160,17 @@
     }
     const cloudProgress = Array.from(new Set([...cloudQuizProgress, ...cloudCitadelTokens])).sort();
 
-    const restoredEvents = [];
+    const restoredEvents = Array.isArray(student.quizEvents) ? student.quizEvents.filter(e => e && e.type === "quiz") : [];
+    // 尚待補送的真實作答保留於本機，避免暫時斷線登入丟失紀錄。
+    const pendingHistory = Object.values(ls.get(LB_PENDING, {})).filter(it =>
+      String(it.teacherId || "") === getTeacherId() && String(it.className) === String(profile.cls) && Number(it.seat) === Number(profile.seat)
+    ).flatMap(it => it.quizEvents || []);
+    for (const ev of [...localHistory, ...pendingHistory]) {
+      if (ev.eid && !ev.legacyProgressOnly && !restoredEvents.some(row => row.eid === ev.eid)) restoredEvents.push(ev);
+    }
     const restoredBadges = [];
     const badgeSeen = new Set();
-    let crownsLeft = Math.max(0, Number(student.crownCount) || 0);
+
     const baseTs = Date.now();
 
     cloudProgress.forEach((token, idx) => {
@@ -1120,9 +1185,7 @@
       const unitMeta = window.CONTENT && window.CONTENT[unit];
       const unitName = (seqItem && seqItem.unit) || (unitMeta && unitMeta.unit) || unit;
       const evTs = baseTs - (cloudProgress.length - idx);
-      const useCrown = crownsLeft > 0;
-      if (useCrown) crownsLeft--;
-      restoredEvents.push({
+      if (!restoredEvents.some(e => e.unit === unit && (e.difficulty || e.quizDifficulty) === diff)) restoredEvents.push({
         eid: `cloud-restore-${unit}-${diff}`,
         ts: evTs,
         type: "quiz",
@@ -1134,9 +1197,11 @@
         term: Number(seqItem && seqItem.term) || 1,
         difficulty: diff === "single" ? null : diff,
         quizDifficulty: diff,
-        score: useCrown ? 100 : 80,
-        correct: useCrown ? 5 : 4,
-        total: 5,
+        score: null,
+        passed: true,
+        legacyProgressOnly: true,
+        correct: null,
+        total: null,
         sec: 0,
         restoredFromCloud: true
       });
@@ -1188,7 +1253,7 @@
     } else if (sanitizedCloudInput) {
       ls.set(`ii:avatar:${profile.cls}-${profile.seat}-${profile.name}`, sanitizedCloudInput);
     } else {
-      try { localStorage.removeItem(`ii:avatar:${profile.cls}-${profile.seat}-${profile.name}`); } catch {}
+      try { (window.StudentStorage || localStorage).removeItem(`ii:avatar:${profile.cls}-${profile.seat}-${profile.name}`); } catch {}
     }
 
     if (typeof window.updateAllIslandArchitectures === "function") {
@@ -1210,34 +1275,46 @@
     };
   }
 
-  async function saveAvatarToCloud(avatarState, explicitProfile) {
+  const AV_PENDING = "ii:avatar:pending:v1";
+  let avatarUpload = Promise.resolve();
+  function saveAvatarToCloud(avatarState, explicitProfile) {
     const p = explicitProfile || Store.profile;
+    if (!p || p.teacherId !== getTeacherId() || !getLeaderboardUrl() || !avatarState) return Promise.resolve({ ok: false, skipped: true });
+    const teacherId = getTeacherId();
+    const key = `${teacherId}:${p.cls}:${p.seat}`;
+    const payload = { action: "save_avatar", grade: String(parseGradeFromCls(p)), className: String(p.cls),
+      seat: String(p.seat), name: p.name, teacherId: p.teacherId ?? teacherId, studentToken: p.studentToken, avatar: avatarState };
+    const pending = ls.get(AV_PENDING, {});
+    pending[key] = payload;
+    ls.set(AV_PENDING, pending);
+    avatarUpload = avatarUpload.catch(() => {}).then(() => flushAvatarPending());
+    return avatarUpload;
+  }
+  async function flushAvatarPending() {
+    let ok = true;
     const url = getLeaderboardUrl();
-    if (!p || !url || !avatarState || typeof avatarState !== "object") return { ok: false, skipped: true };
-    try {
-      const grade = String(parseGradeFromCls(p));
-      const payload = {
-        action: "save_avatar",
-        grade,
-        className: String(p.cls),
-        seat: String(p.seat),
-        name: String(p.name),
-        avatar: avatarState
-      };
-      const tid = getTeacherId();
-      if (tid) payload.teacherId = tid;
-      const res = await postGasJson(url, payload);
-      return { ok: !!(res && res.status === "ok"), data: res };
-    } catch (e) {
-      return { ok: false, error: e.message };
+    if (!url) return { ok: false };
+    const teacherId = getTeacherId();
+    for (const [key, payload] of Object.entries(ls.get(AV_PENDING, {}))) {
+      if (teacherId !== getTeacherId()) break;
+      try {
+        const res = await postGasJson(url, payload);
+        if (teacherId !== getTeacherId()) break;
+        if (res?.status !== "ok") throw new Error(res?.message || "角色儲存失敗");
+        const current = ls.get(AV_PENDING, {});
+        if (JSON.stringify(current[key]) === JSON.stringify(payload)) { delete current[key]; ls.set(AV_PENDING, current); }
+      } catch { ok = false; }
     }
+    return { ok };
   }
 
   async function post(payload, timeoutMs = GAS_TIMEOUT_MS) {
     // text/plain 可避免瀏覽器 CORS 預檢,Apps Script 才收得到
     const r = await fetchWithTimeout(CFG.API_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload) }, timeoutMs);
     if (!r.ok) throw new Error("伺服器回應 " + r.status);
-    return r.json();
+    const data = await r.json();
+    rejectStudentSession(data, payload);
+    return data;
   }
 
   const Store = {
@@ -1257,7 +1334,7 @@
     saveCachedConfig,
     fetchGasBoot,
     fetchGasSnapshot,
-    profile: ls.get(PROFILE, null),
+    profile: (() => { const p = ls.get(PROFILE, null); return p?.studentToken && p.teacherId === getTeacherId() ? p : null; })(),
 
     /** 登入（含 GAS 個人驗證碼首次設定與核對＋雲端外觀／進度還原） */
     async login({ grade, room, seat, name, pinCode, isConfirmSetup }) {
@@ -1266,10 +1343,14 @@
       const cleanName = String(name || "").trim();
       const cleanPin = String(pinCode || "").trim();
       const tid = getTeacherId();
-      let p = { cls, seat: seatNum, name: cleanName };
+      let p = { cls, seat: seatNum, name: cleanName, teacherId: tid };
       let loginRes = null;
 
       const lbUrl = getLeaderboardUrl();
+      await avatarUpload.catch(() => {});
+      await flushAvatarPending();
+      await flushLeaderboardPending();
+      if (tid !== getTeacherId()) return { ok: false, msg: "教師已切換，請重新登入" };
       if (lbUrl) {
         try {
           const loginPayload = {
@@ -1283,6 +1364,7 @@
           };
           if (tid) loginPayload.teacherId = tid;
           loginRes = await postGasJson(lbUrl, loginPayload, GAS_LOGIN_TIMEOUT_MS);
+          if (tid !== getTeacherId()) return { ok: false, msg: "教師已切換，請重新登入" };
         } catch (e) {
           if (e && e.name === "AbortError") {
             return {
@@ -1301,8 +1383,8 @@
           clearStudentLocalData(p, { includeActiveIsland: true, clearLeaderboardCaches: true });
           if (Store.profile && studentKey(Store.profile) === studentKey(p)) {
             Store.profile = null;
-            try { localStorage.removeItem(PROFILE); } catch {}
-            try { localStorage.removeItem(ACTIVE_ISLAND); } catch {}
+            try { (window.StudentStorage || localStorage).removeItem(PROFILE); } catch {}
+            try { (window.StudentStorage || localStorage).removeItem(ACTIVE_ISLAND); } catch {}
           }
           if (window.AvatarSystem && typeof window.AvatarSystem.clearStudentState === "function") {
             window.AvatarSystem.clearStudentState(p, { resetGuest: true });
@@ -1327,13 +1409,13 @@
           return { ok: false, status: loginRes.status || "error", msg: loginRes.message || "登入失敗" };
         }
         if (loginRes.student && loginRes.student.name) {
-          p = { cls, seat: seatNum, name: String(loginRes.student.name).trim() || cleanName };
+          p = { cls, seat: seatNum, name: String(loginRes.student.name).trim() || cleanName, teacherId: tid };
         }
       }
 
       if (Store.online()) {
         try {
-          const r = await post({ action: "login", ...p, ...(tid ? { teacherId: tid } : {}) }, GAS_LOGIN_TIMEOUT_MS);
+          const r = await post({ action: "login", ...p, studentToken: loginRes?.student?.studentToken, ...(tid ? { teacherId: tid } : {}) }, GAS_LOGIN_TIMEOUT_MS);
           if (!r.ok) return { ok: false, msg: r.error || "登入失敗" };
         } catch (e) {
           if (e && e.name === "AbortError") {
@@ -1343,6 +1425,8 @@
         }
       }
 
+      if (tid !== getTeacherId()) return { ok: false, msg: "教師已切換，請重新登入" };
+      p.studentToken = loginRes?.student?.studentToken || "";
       const prevProfile = Store.profile;
       if (prevProfile && studentKey(prevProfile) !== studentKey(p)) {
         clearStudentLocalData(prevProfile);
@@ -1350,6 +1434,7 @@
       if (window.AvatarSystem && typeof window.AvatarSystem.resetGuestState === "function") {
         window.AvatarSystem.resetGuestState({ silent: true });
       }
+      p.cloudSummary = loginRes?.student ? { totalScore: loginRes.student.totalScore, crownCount: loginRes.student.crownCount } : null;
       Store.profile = p; ls.set(PROFILE, p);
       let syncInfo = { needsBackgroundSync: false };
       if (loginRes && loginRes.student) {
@@ -1372,8 +1457,8 @@
       }
       try {
         const savedForStudent = readActiveIslandRaw(activeIslandKey(p));
-        if (savedForStudent) localStorage.setItem(ACTIVE_ISLAND, savedForStudent);
-        else localStorage.removeItem(ACTIVE_ISLAND);
+        if (savedForStudent) (window.StudentStorage || localStorage).setItem(ACTIVE_ISLAND, savedForStudent);
+        else (window.StudentStorage || localStorage).removeItem(ACTIVE_ISLAND);
       } catch {}
       syncLeaderboardPool(p);
       document.dispatchEvent(new CustomEvent("ii:avatar-changed"));
@@ -1390,8 +1475,8 @@
     logout() {
       const prevProfile = Store.profile;
       Store.profile = null;
-      try { localStorage.removeItem(PROFILE); } catch {}
-      try { localStorage.removeItem(ACTIVE_ISLAND); } catch {}
+      try { (window.StudentStorage || localStorage).removeItem(PROFILE); } catch {}
+      try { (window.StudentStorage || localStorage).removeItem(ACTIVE_ISLAND); } catch {}
       clearStudentLocalData(prevProfile);
       if (window.AvatarSystem && typeof window.AvatarSystem.resetGuestState === "function") {
         window.AvatarSystem.resetGuestState({ silent: true });
@@ -1411,9 +1496,9 @@
       const id = String(islandId || "").trim();
       if (!id) return "";
       try {
-        localStorage.setItem(ACTIVE_ISLAND, id);
+        (window.StudentStorage || localStorage).setItem(ACTIVE_ISLAND, id);
         if (Store.profile) {
-          localStorage.setItem(activeIslandKey(Store.profile), id);
+          (window.StudentStorage || localStorage).setItem(activeIslandKey(Store.profile), id);
         }
       } catch (e) { console.warn(e); }
       if (!opts.silent) {
@@ -1423,12 +1508,16 @@
     },
     clearActiveIslandId() {
       try {
-        localStorage.removeItem(ACTIVE_ISLAND);
-        if (Store.profile) localStorage.removeItem(activeIslandKey(Store.profile));
+        (window.StudentStorage || localStorage).removeItem(ACTIVE_ISLAND);
+        if (Store.profile) (window.StudentStorage || localStorage).removeItem(activeIslandKey(Store.profile));
       } catch {}
     },
 
-    events() { return Store.profile ? ls.get(evKey(Store.profile), []) : []; },
+    events() {
+      const list = Store.profile ? ls.get(evKey(Store.profile), []) : [];
+      if (Store.profile) list.cloudSummary = Store.profile.cloudSummary;
+      return list;
+    },
     quizEvents(unit) {
       const target = canonicalizeUnitId(unit);
       return Store.events().filter(e => e.type === "quiz" && canonicalizeUnitId(e.unit || e.unitId) === target);
@@ -1444,23 +1533,24 @@
     },
 
     /** 新增一筆紀錄:先存本機並背景上傳風雲榜,再嘗試送到明細試算表(失敗會排入佇列待補送) */
-    async addEvent(ev) {
+    async addEvent(ev, options = {}) {
       const p = Store.profile; if (!p) throw new Error("尚未登入");
       ev.eid = `${ev.ts}-${ev.type}-${ev.unit}`;
       ls.set(evKey(p), [...Store.events().filter(e => e.eid !== ev.eid), ev]);
       syncLeaderboardPool(p);
       const quizMeta = ev.type === "quiz" ? {
+        quizAttemptId: ev.eid,
         unitId: ev.unitId || ev.unit || "",
         difficulty: ev.quizDifficulty || ev.difficulty || (ev.detail && ev.detail.difficulty) || "single",
         wrongQuestions: Array.isArray(ev.wrongQuestions) ? ev.wrongQuestions : []
       } : null;
-      const leaderboardSyncPromise = (ev.type === "quiz" && getLeaderboardUrl())
+      const leaderboardSyncPromise = (ev.type === "quiz" && getLeaderboardUrl() && !options.deferLeaderboard)
         ? uploadLeaderboardScore(p, quizMeta)
         : null;
       if (!Store.online()) return { local: true, synced: false, leaderboardSyncPromise };
       const tid = getTeacherId();
       try {
-        const r = await post({ action: "submit", ...p, ...(tid ? { teacherId: tid } : {}), event: ev });
+        const r = await post({ action: "submit", ...p, ...(tid ? { teacherId: tid } : {}), studentToken: p.studentToken, event: ev });
         if (!r.ok) throw new Error(r.error || "寫入失敗");
         return { local: true, synced: true, leaderboardSyncPromise };
       } catch (e) {
@@ -1475,11 +1565,12 @@
       const rest = [];
       const curTid = getTeacherId();
       for (const it of ls.get(QUEUE, [])) {
+        if (curTid !== getTeacherId()) return;
         const tid = it.teacherId || curTid;
-        try { const r = await post({ action: "submit", ...it.p, ...(tid ? { teacherId: tid } : {}), event: it.ev }); if (!r.ok) rest.push(it); }
+        try { const r = await post({ action: "submit", ...it.p, ...(tid ? { teacherId: tid } : {}), studentToken: it.p.studentToken, event: it.ev }); if (!r.ok) rest.push(it); }
         catch { rest.push(it); }
       }
-      ls.set(QUEUE, rest);
+      if (curTid === getTeacherId()) ls.set(QUEUE, rest);
     },
 
     /* ---- 年級成績池與遠端對接擴充 ---- */
@@ -1542,6 +1633,11 @@
     }
   };
   syncLeaderboardPool();
+  window.addEventListener?.("online", () => {
+    void flushLeaderboardPending();
+    avatarUpload = avatarUpload.catch(() => {}).then(() => flushAvatarPending());
+    void Store.flush();
+  });
   window.Store = Store;
   window.collectAllPassedProgress = collectAllPassedProgress;
 

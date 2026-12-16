@@ -114,7 +114,7 @@
     if (window.Store && typeof window.Store.getTeacherId === "function") {
       return window.Store.getTeacherId();
     }
-    try { return String(localStorage.getItem("island_teacher_id") || "").trim(); } catch { return ""; }
+    try { return String((window.StudentStorage || localStorage).getItem("island_teacher_id") || "").trim(); } catch { return ""; }
   }
 
   function getBoundTeacherInfo() {
@@ -126,7 +126,7 @@
 
   function loadGasCache() {
     try {
-      const raw = localStorage.getItem(LB_CACHE_KEY);
+      const raw = (window.StudentStorage || localStorage).getItem(LB_CACHE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
       const curTid = getBoundTeacherId();
@@ -153,7 +153,7 @@
   function saveGasCache(data, globalData, teacherId) {
     try {
       cacheSavedAt = Date.now();
-      localStorage.setItem(LB_CACHE_KEY, JSON.stringify({
+      (window.StudentStorage || localStorage).setItem(LB_CACHE_KEY, JSON.stringify({
         savedAt: cacheSavedAt,
         teacherId: teacherId || "",
         data,

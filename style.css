@@ -440,12 +440,16 @@ body.has-teacher-cockpit-dock .legend {
 .unit:hover { background: rgba(255,255,255,.14); }
 .unit b { display: block; } .unit span { font-size: .78rem; color: var(--muted); }
 
-/* ---------- drawer ---------- */
-.backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.5); opacity: 0; pointer-events: none; transition: .3s; z-index: 10; }
+/* 課程抽屜在地圖工具列和公告上方，仍低於測驗等對話框。 */
+.backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.5); opacity: 0; pointer-events: none; transition: .3s; z-index: 40; }
 .backdrop.show { opacity: 1; pointer-events: auto; }
 .drawer { position: fixed; top: 0; right: 0; height: 100%; width: min(560px, 100%); background: #0c2a4a; border-left: 1px solid var(--line);
-  transform: translateX(100%); transition: transform .35s cubic-bezier(.2,.8,.2,1); z-index: 11; display: flex; flex-direction: column; box-shadow: -10px 0 40px rgba(0,0,0,.5); }
+  transform: translateX(100%); transition: transform .35s cubic-bezier(.2,.8,.2,1); z-index: 41; display: flex; flex-direction: column; box-shadow: -10px 0 40px rgba(0,0,0,.5); }
 .drawer.open { transform: none; }
+body:has(.drawer.open) .student-help-button { visibility: hidden; }
+@media (pointer: coarse) {
+  #drawer .close { width: 44px; height: 44px; top: 8px; right: 10px; }
+}
 .close { position: absolute; top: 12px; right: 14px; background: rgba(255,255,255,.12); border: 0; width: 34px; height: 34px; border-radius: 50%; }
 .d-head { padding: 22px 24px 12px; background: linear-gradient(135deg, var(--c), transparent 120%); }
 .d-head .big { font-size: 2.6rem; } .d-head h2 { margin: 4px 0; } .d-head p { margin: 0; color: #fff; opacity: .9; }
@@ -1709,13 +1713,13 @@ button.diff-card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 
   .lb-list-wrap { padding: 8px 14px 12px; }
 }
 
-/* ---------- 手機版 (< 768px) 響應式空間釋放優化 ---------- */
+/* ---------- 窄螢幕與手機橫向的收合式導覽列，與 app.js 同步 ---------- */
 .mobile-top-actions,
 .mobile-tools-panel {
   display: none;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 1100px), (max-height: 600px) {
   .top {
     padding: 6px 10px;
     gap: 6px;
@@ -1853,7 +1857,7 @@ button.diff-card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 
   }
   .view-bar {
     position: fixed;
-    bottom: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
     left: 50%;
     transform: translateX(-50%);
     z-index: 30;
@@ -2685,11 +2689,11 @@ button.diff-card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 
 .ct-link-btn:hover { filter: brightness(1.06); transform: translateY(-1px); }
 body.has-teacher-cockpit-dock .cloud-task-card { bottom: 76px; }
 
-@media (max-width: 768px) {
+@media (max-width: 1100px), (max-height: 600px) {
   .cloud-task-card {
     right: 12px;
-    bottom: 72px;
-    width: min(290px, calc(100vw - 24px));
+    bottom: calc(66px + env(safe-area-inset-bottom));
+    width: min(290px, calc(100vw - 120px));
   }
   body.has-teacher-cockpit-dock .cloud-task-card { bottom: 132px; }
 }
@@ -7174,7 +7178,7 @@ body.has-teacher-cockpit-dock .cloud-task-card { bottom: 76px; }
 .q-avatar-reminder p { margin: 4px 0 9px; font-size: .88rem; }
 .q-avatar-reminder button { min-height: 40px; border: 1px solid #fcd34d; border-radius: 10px; padding: 7px 12px; background: #fef3c7; color: #713f12; font-weight: 800; }
 @media (max-width: 767px) {
-  .student-help-button { left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); padding: 8px 11px; font-size: .76rem; }
+  .student-help-button { left: max(10px, env(safe-area-inset-left)); bottom: calc(66px + env(safe-area-inset-bottom)); padding: 8px 11px; font-size: .76rem; }
   .student-guide-card { padding: 18px; border-radius: 18px; }
   .student-guide-card h2 { font-size: 1.28rem; }
   .student-tour-card { max-height: min(42dvh, 280px); overflow-y: auto; }
@@ -7227,3 +7231,24 @@ body.has-teacher-cockpit-dock .cloud-task-card { bottom: 76px; }
 }
 .av-iq-pill.is-done { background: rgba(16, 185, 129, 0.22); color: #a7f3d0; border: 1px solid rgba(52, 211, 153, 0.5); }
 .av-iq-pill.is-pre { background: rgba(245, 158, 11, 0.18); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.4); }
+
+/* 作答導覽與成果分頁的共用操作樣式。 */
+#avGrid[hidden], #avProgress[hidden] { display: none; }
+#qForm .q-jumps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#qForm .q-jumps button { min-width: 44px; min-height: 44px; position: relative; }
+#qForm .q-jumps button.answered::after { content: "✓"; margin-left: 4px; }
+
+#themeReload:not([hidden]) {
+  position: fixed;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10020;
+  background: #183956;
+  color: white;
+  padding: 12px 18px;
+  border-radius: 24px;
+  box-shadow: 0 3px 16px #00152755;
+  white-space: nowrap;
+}
+body:has(.modal-wrap.show, #tcCockpit.show, #tcAuthModal.show) #themeReload { display: none; }

@@ -568,11 +568,11 @@
       return window.Store.events();
     }
     try {
-      const rawProfile = localStorage.getItem("ii:profile");
+      const rawProfile = (window.StudentStorage || localStorage).getItem("ii:profile");
       if (rawProfile) {
         const p = JSON.parse(rawProfile);
         if (p && p.cls && p.name) {
-          const evRaw = localStorage.getItem(`ii:ev:${p.cls}-${p.seat}-${p.name}`);
+          const evRaw = (window.StudentStorage || localStorage).getItem(`ii:ev:${p.cls}-${p.seat}-${p.name}`);
           if (evRaw) {
             const parsed = JSON.parse(evRaw);
             if (Array.isArray(parsed)) return parsed;

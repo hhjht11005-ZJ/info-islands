@@ -26,6 +26,7 @@
     targetIsland: "",
     taskLinkTitle: "",
     taskLinkUrl: "",
+    artTheme: "classic",
     unlockCitadel: false
   };
   let isCollapsed = false;
@@ -37,13 +38,13 @@
   }
   function getLocalCitadelOverride() {
     try {
-      return localStorage.getItem(getOverrideKey()) === "true";
+      return (window.StudentStorage || localStorage).getItem(getOverrideKey()) === "true";
     } catch { return false; }
   }
   function setLocalCitadelOverride(val) {
     try {
-      if (val) localStorage.setItem(getOverrideKey(), "true");
-      else localStorage.removeItem(getOverrideKey());
+      if (val) (window.StudentStorage || localStorage).setItem(getOverrideKey(), "true");
+      else (window.StudentStorage || localStorage).removeItem(getOverrideKey());
     } catch {}
   }
   function parseBoolFlag(v) {
@@ -68,6 +69,7 @@
       targetIsland: String(src.targetIsland || "").trim(),
       taskLinkTitle: String(src.taskLinkTitle || "").trim(),
       taskLinkUrl: String(src.taskLinkUrl || "").trim(),
+      artTheme: src.artTheme === "dream" ? "dream" : "classic",
       unlockCitadel
     };
   }
@@ -141,6 +143,7 @@
 
   document.addEventListener("ii:gas-snapshot", (e) => {
     const snap = e && e.detail && e.detail.snapshot;
+    if (e.detail.teacherId !== window.Store?.getTeacherId()) return;
     if (snap && snap.status === "ok" && snap.config) {
       currentConfig = normalizeConfig(snap.config);
       renderCard();
@@ -174,5 +177,5 @@
     const initialCached = window.Store.getCachedConfig();
     if (initialCached) setConfig(initialCached);
   }
-  void fetchNow({ force: false });
+  window.CloudConfig.ready = fetchNow({ force: false });
 })();

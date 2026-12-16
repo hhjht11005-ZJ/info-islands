@@ -1,7 +1,8 @@
+import { dream } from './theme.js';
 /* ============================================================
  * 資訊課程島 · 四層大環境生態與視覺豐富化模組 (Ocean Environment)
  * ------------------------------------------------------------
- * 1. 水面與岸際層：青綠淺灘環帶、週期擴散白浪花圈、外海礁石/沙洲 + 迷你松樹、2 座海蝕拱門岩
+ * 1. 水面與岸際層：礁石碎浪、外海礁石/沙洲 + 迷你松樹、2 座海蝕拱門岩
  * 2. 海上交通層：3 艘巡航特色船（木造條紋帆船 / 數據封包運輸艇 / 巨型橡皮小鴨）+ V 型尾跡、8 顆航道浮標
  * 3. 海洋生態層：5 組水下魚群剪影、2 處躍水海豚生態點（含水花粒子與水花環）
  * 4. 天空包覆層：14 朵立體積雲、2 顆拼布熱氣球、9 隻盤旋海鷗、2 架數位紙飛機
@@ -201,22 +202,26 @@
     /* ============================================================
      * 第 1 層：水面與岸際（淺灘光圈、動態浪花、外海礁石、海蝕拱門）
      * ============================================================ */
-    const shoreTargets = [];
-    islandRecords.forEach((rec) => {
-      const p = rec.group.position;
-      shoreTargets.push({ x: p.x, z: p.z, halo: 20.8, wave: 16.9 });
-    });
-    npcIslandRecords.forEach((rec) => {
-      const p = rec.group.position;
-      const s = rec.baseScale || 1;
-      const isCafe = rec.id === "quantum-cafe";
-      shoreTargets.push({ x: p.x, z: p.z, halo: (isCafe ? 9.1 : 8.1) * s, wave: (isCafe ? 7.3 : 6.5) * s });
-    });
+    const shoreTargets = !dream ? ([]) : undefined;
+    if (!dream) {
+      islandRecords.forEach((rec) => {
+        const p = rec.group.position;
+        shoreTargets.push({ x: p.x, z: p.z, halo: 20.8, wave: 16.9 });
+      });
+      npcIslandRecords.forEach((rec) => {
+        const p = rec.group.position;
+        const s = rec.baseScale || 1;
+        const isCafe = rec.id === "quantum-cafe";
+        shoreTargets.push({ x: p.x, z: p.z, halo: (isCafe ? 9.1 : 8.1) * s, wave: (isCafe ? 7.3 : 6.5) * s });
+      });
+    }
 
     // 1a. 青綠淺灘環帶（單一 InstancedMesh）
-    const haloGeo = new THREE.RingGeometry(0.78, 1.0, 44, 1);
-    haloGeo.rotateX(-Math.PI / 2);
-    const haloMat = new THREE.MeshBasicMaterial({
+    const haloGeo = !dream ? (new THREE.RingGeometry(0.78, 1.0, 44, 1)) : undefined;
+    if (!dream) {
+      haloGeo.rotateX(-Math.PI / 2);
+    }
+    const haloMat = !dream ? (new THREE.MeshBasicMaterial({
       color: 0x5eead4,
       transparent: true,
       opacity: 0.26,
@@ -224,14 +229,20 @@
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1
-    });
-    const haloMesh = makeInstanced(haloGeo, haloMat, shoreTargets.length, false);
-    haloMesh.renderOrder = 1;
-    shoreTargets.forEach((s, i) => {
-      haloMesh.setMatrixAt(i, setDummy(s.x, 0.1, s.z, 0, 0, 0, s.halo, 1, s.halo));
-    });
-    haloMesh.instanceMatrix.needsUpdate = true;
+    })) : undefined;
+    const haloMesh = !dream ? (makeInstanced(haloGeo, haloMat, shoreTargets.length, false)) : undefined;
+    if (!dream) {
+      haloMesh.renderOrder = 1;
+      shoreTargets.forEach((s, i) => {
+        haloMesh.setMatrixAt(i, setDummy(s.x, 0.1, s.z, 0, 0, 0, s.halo, 1, s.halo));
+      });
+      haloMesh.instanceMatrix.needsUpdate = true;
+    }
 
+    /* ============================================================
+     * 第 1 層：水面與岸際（動態浪花、外海礁石、海蝕拱門）
+     * ============================================================ */
+    // 主島和 NPC 島由 archipelagoArt 共用近岸材質，這裡只處理外海。
     // 1b. 外海礁石與沙洲（避開島群、吊橋與航道：全部位於半徑 94 以外）
     const REEF_SPECS = [
       { a: -95, r: 95, type: "rock", size: 4.0, pines: 2 },
@@ -383,27 +394,33 @@
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     });
 
-    // 1d. 週期向外擴散、淡出的白色細浪花圈（島嶼 2 圈交錯 + 礁石/拱門 1 圈，單一加法混合 InstancedMesh）
+    // 外海礁石的細小水紋
     const waveRingEntries = [];
-    shoreTargets.forEach((s, idx) => {
-      for (let k = 0; k < 2; k++) {
-        waveRingEntries.push({ x: s.x, z: s.z, r0: s.wave, grow: 0.26, period: 4.6, phase: k * 2.3 + idx * 0.37, y: 0.2, gain: 1 });
-      }
-    });
+    if (!dream) {
+      shoreTargets.forEach((s, idx) => {
+        for (let k = 0; k < 2; k++) {
+          waveRingEntries.push({ x: s.x, z: s.z, r0: s.wave, grow: 0.26, period: 4.6, phase: k * 2.3 + idx * 0.37, y: 0.2, gain: 1 });
+        }
+      });
+    }
     reefFoam.forEach((f, idx) => {
       waveRingEntries.push({ x: f.x, z: f.z, r0: f.r, grow: 0.45, period: 3.8, phase: idx * 0.71, y: 0.24, gain: 1.15 });
     });
     const waveRingGeo = new THREE.RingGeometry(0.972, 1.0, 56, 1);
     waveRingGeo.rotateX(-Math.PI / 2);
     const waveRingMat = additiveWhiteMat.clone();
-    waveRingMat.fog = false;
+    if (dream) {
+      waveRingMat.opacity = 0.28;
+    } else {
+      waveRingMat.fog = false;
+    }
     const waveRingMesh = makeInstanced(waveRingGeo, waveRingMat, waveRingEntries.length, true);
     waveRingMesh.renderOrder = 2;
     waveRingEntries.forEach((e, i) => {
       waveRingMesh.setMatrixAt(i, setDummy(e.x, e.y, e.z, 0, 0, 0, e.r0, 1, e.r0));
       waveRingMesh.setColorAt(i, tmpColor.setRGB(0, 0, 0));
     });
-    let waveBrightness = 0.5;
+    let waveBrightness = !dream ? (0.5) : undefined;
 
     function updateWaveRings(t) {
       const dayGain = 0.5 * (1 - nightMix);
@@ -915,11 +932,63 @@
     }
 
     // 新增海上海龜與海中小水母，使用共用幾何材質維持低繪製成本。
-    const turtleShellGeo = new THREE.SphereGeometry(1, 9, 6);
-    const turtleFinGeo = new THREE.SphereGeometry(1, 7, 5);
-    const turtleShellMat = new THREE.MeshStandardMaterial({ color: 0x2f9f70, roughness: 0.8, flatShading: true });
-    const turtleSkinMat = new THREE.MeshStandardMaterial({ color: 0x84cc78, roughness: 0.8, flatShading: true });
-    const turtles = [polar(36, 98), polar(208, 99)].map((home, index) => {
+    const seaTargets = dream ? ([]) : undefined;
+    const pickMaterial = dream ? (new THREE.MeshBasicMaterial({ visible: false })) : undefined;
+    const pickGeo = dream ? (new THREE.SphereGeometry(1, 10, 7)) : undefined;
+    function seaFriend(name, home, phase, radius) {
+      const group = new THREE.Group();
+      const target = new THREE.Mesh(pickGeo, pickMaterial);
+      target.name = name;
+      target.scale.set(radius, radius * 0.64, radius);
+      const friend = { group, home, phase, tapTime: -Infinity };
+      target.userData.play = () => {
+        friend.tapTime = lastT || 0;
+        spawnSplash(group.position.x, group.position.z, 0.65);
+      };
+      group.add(target);
+      seaTargets.push(target);
+      root.add(group);
+      return friend;
+    }
+    const shellGeo = dream ? (new THREE.SphereGeometry(1, 9, 6)) : undefined;
+    const finGeo = dream ? (new THREE.SphereGeometry(1, 7, 5)) : undefined;
+    const shellParts = dream ? ([
+      { geo: shellGeo, color: 0x13634e, pos: [0, 0.27, 0], scale: [1.24, 0.51, 1.5] },
+      { geo: shellGeo, color: 0x36a254, pos: [0, 0.73, 0], scale: [0.58, 0.13, 0.7] },
+      { geo: finGeo, color: 0x78c758, pos: [0, 0.31, 1.5], scale: [0.43, 0.39, 0.57] }
+    ]) : undefined;
+    if (dream) {
+      for (const side of [-1, 1]) {
+        shellParts.push({ geo: finGeo, color: 0x030b20, pos: [0.29 * side, 0.51, 1.75], scale: [0.072, 0.088, 0.08] });
+        shellParts.push({ geo: finGeo, color: 0x69ac57, pos: [0.82 * side, 0.1, -1.1], scale: [0.34, 0.12, 0.47] });
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = TAU * i / 6;
+        shellParts.push({ geo: new THREE.CylinderGeometry(0.33, 0.45, 0.15, 6), color: 0x5db659,
+          pos: [0.78 * Math.sin(a), 0.62, 0.92 * Math.cos(a)], rot: [0.31 * Math.cos(a), a, -0.31 * Math.sin(a)] });
+      }
+    }
+    const turtleBody = dream ? (mergeParts(shellParts)) : undefined;
+    const shellMat = dream ? (new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, flatShading: true })) : undefined;
+    const skinMat = dream ? (new THREE.MeshStandardMaterial({ color: 0x69b743, flatShading: true })) : undefined;
+
+    // 新增海上海龜與海中小水母，使用共用幾何材質維持低繪製成本。
+    const turtleShellGeo = !dream ? (new THREE.SphereGeometry(1, 9, 6)) : undefined;
+    const turtleFinGeo = !dream ? (new THREE.SphereGeometry(1, 7, 5)) : undefined;
+    const turtleShellMat = !dream ? (new THREE.MeshStandardMaterial({ color: 0x2f9f70, roughness: 0.8, flatShading: true })) : undefined;
+    const turtleSkinMat = !dream ? (new THREE.MeshStandardMaterial({ color: 0x84cc78, roughness: 0.8, flatShading: true })) : undefined;
+    const turtles = dream ? ([polar(36, 98), polar(208, 99)].map((home, index) => {
+      const turtle = seaFriend("play-turtle", home, index * Math.PI, 1.74);
+      turtle.group.add(new THREE.Mesh(turtleBody, shellMat));
+      turtle.fins = [-1, 1].map(side => {
+        const fin = new THREE.Mesh(finGeo, skinMat);
+        fin.scale.set(0.83, 0.16, 0.33);
+        turtle.group.add(fin);
+        return fin;
+      });
+      turtle.group.scale.setScalar(1.15);
+      return turtle;
+    })) : ([polar(36, 98), polar(208, 99)].map((home, index) => {
       const group = new THREE.Group();
       const shell = new THREE.Mesh(turtleShellGeo, turtleShellMat);
       shell.scale.set(1.25, 0.5, 1.5);
@@ -938,11 +1007,27 @@
       group.scale.setScalar(1.15);
       root.add(group);
       return { group, home, phase: index * Math.PI };
-    });
-    const jellyMat = new THREE.MeshStandardMaterial({ color: 0xa78bfa, emissive: 0x392267, emissiveIntensity: 0.25, transparent: true, opacity: 0.72, roughness: 0.4 });
-    const jellyCapGeo = new THREE.SphereGeometry(0.8, 10, 6, 0, TAU, 0, Math.PI / 2);
-    const jellyTentacleGeo = new THREE.CylinderGeometry(0.045, 0.025, 0.9, 5);
-    const jellies = [polar(78, 100), polar(145, 99), polar(286, 100)].map((home, index) => {
+    }));
+    const jellyMat = !dream ? (new THREE.MeshStandardMaterial({ color: 0xa78bfa, emissive: 0x392267, emissiveIntensity: 0.25, transparent: true, opacity: 0.72, roughness: 0.4 })) : undefined;
+    const jellyCapGeo = dream ? (new THREE.SphereGeometry(0.92, 12, 7, 0, TAU, 0, Math.PI / 2)) : (new THREE.SphereGeometry(0.8, 10, 6, 0, TAU, 0, Math.PI / 2));
+    const tentacleGeo = dream ? (new THREE.CylinderGeometry(0.058, 0.019, 1.1, 5)) : undefined;
+    if (dream) {
+      tentacleGeo.translate(0, -0.55, 0);
+    }
+    const jellyTentacleGeo = !dream ? (new THREE.CylinderGeometry(0.045, 0.025, 0.9, 5)) : undefined;
+    const jellies = dream ? ([polar(78, 100), polar(145, 99), polar(286, 100)].map((home, index) => {
+      const jelly = seaFriend("play-jelly", home, index * 2.1, 1.23);
+      const color = [0xbe65fa, 0xff63a6, 0x43d9f5][index];
+      jelly.mat = new THREE.MeshStandardMaterial({ color, emissive: color, transparent: true, opacity: 0.73, depthWrite: false, roughness: 0.3 });
+      jelly.group.add(new THREE.Mesh(jellyCapGeo, jelly.mat));
+      jelly.tentacles = Array.from({ length: 6 }, (_, i) => {
+        const tentacle = new THREE.Mesh(tentacleGeo, jelly.mat);
+        tentacle.position.set(Math.cos(i * TAU / 6) * 0.6, 0, Math.sin(i * TAU / 6) * 0.6);
+        jelly.group.add(tentacle);
+        return tentacle;
+      });
+      return jelly;
+    })) : ([polar(78, 100), polar(145, 99), polar(286, 100)].map((home, index) => {
       const group = new THREE.Group();
       group.add(new THREE.Mesh(jellyCapGeo, jellyMat));
       for (let i = 0; i < 5; i++) {
@@ -952,19 +1037,50 @@
       }
       root.add(group);
       return { group, home, phase: index * 2.1 };
-    });
+    }));
     function updateSeaFriends(t) {
-      turtles.forEach(({ group, home, phase }) => {
-        const x = home.x + Math.sin(t * 0.28 + phase) * 2.1;
-        const z = home.z + Math.cos(t * 0.24 + phase) * 1.7;
-        group.position.set(x, waveY(x, z, t) * 0.8 - 0.18, z);
-        group.rotation.y = Math.sin(t * 0.28 + phase) * 0.38;
-        group.rotation.z = Math.sin(t * 2.1 + phase) * 0.05;
-      });
-      jellies.forEach(({ group, home, phase }) => {
-        group.position.set(home.x + Math.sin(t * 0.35 + phase) * 1.3, -0.48 + Math.sin(t * 1.7 + phase) * 0.22, home.z);
-        group.scale.setScalar(0.9 + Math.sin(t * 2.3 + phase) * 0.1);
-      });
+      if (dream) {
+        for (const { group, home, phase, fins, tapTime } of turtles) {
+          const age = t - tapTime;
+          const u = t * 0.28 + phase;
+          const flip = age < 1.7 ? Math.sin(Math.PI * age / 1.7) : 0;
+          const x = home.x + Math.sin(u) * 3.55, z = home.z + Math.cos(u) * 2.65;
+          group.position.set(x, waveY(x, z, t) * 0.29 + flip * 0.46, z);
+          const yaw = Math.atan2(Math.cos(u) * 3.55, -Math.sin(u) * 2.65);
+          group.rotation.set(-flip * 0.35, yaw + TAU * THREE.MathUtils.smoothstep(age, 0, 1.7), Math.sin(t * 2.1 + phase) * 0.06, "YXZ");
+          const stroke = t * 3.1 + phase;
+          fins.forEach((fin, i) => {
+            const side = i ? 1 : -1;
+            fin.position.set(side * 1.28, 0.12 + 0.11 * Math.sin(stroke), 0.14 + 0.21 * Math.cos(stroke));
+            fin.rotation.set(0, side * Math.sin(stroke) * 0.45, side * (0.34 + flip * 0.45) * Math.sin(stroke));
+          });
+        }
+        for (const { group, home, phase, tentacles, mat, tapTime } of jellies) {
+          const pulse = Math.sin(t * 2.3 + phase);
+          const age = t - tapTime;
+          const jump = age < 1.8 ? Math.sin(age * Math.PI / 1.8) : 0;
+          group.position.set(home.x + Math.sin(t * 0.35 + phase) * 1.3, 0.27 + pulse * 0.21 + jump * 2, home.z + 0.58 * Math.cos(phase + t * 0.62));
+          const width = 1.06 - pulse * 0.14;
+          group.scale.set(width, 1 + pulse * 0.2, width);
+          mat.emissiveIntensity = 0.08 + (0.64 + 0.28 * pulse) * nightMix + jump * 1.8;
+          tentacles.forEach((leg, i) => {
+            leg.rotation.x = 0.25 * Math.cos(t * 2.25 + i) + 0.7;
+            leg.rotation.z = Math.sin(t * 2.35 + i + phase) * 0.28;
+          });
+        }
+      } else {
+        turtles.forEach(({ group, home, phase }) => {
+          const x = home.x + Math.sin(t * 0.28 + phase) * 2.1;
+          const z = home.z + Math.cos(t * 0.24 + phase) * 1.7;
+          group.position.set(x, waveY(x, z, t) * 0.8 - 0.18, z);
+          group.rotation.y = Math.sin(t * 0.28 + phase) * 0.38;
+          group.rotation.z = Math.sin(t * 2.1 + phase) * 0.05;
+        });
+        jellies.forEach(({ group, home, phase }) => {
+          group.position.set(home.x + Math.sin(t * 0.35 + phase) * 1.3, -0.48 + Math.sin(t * 1.7 + phase) * 0.22, home.z);
+          group.scale.setScalar(0.9 + Math.sin(t * 2.3 + phase) * 0.1);
+        });
+      }
     }
 
     // 2d. 8 顆紅白相間航道浮標（夜晚輪流閃爍暖黃與青綠信號燈 ＋ 海面同步光暈投影）
@@ -1076,10 +1192,24 @@
     const fishShape = new THREE.Shape();
     fishShape.moveTo(0, 0.6);
     fishShape.quadraticCurveTo(0.27, 0.15, 0.05, -0.36);
-    fishShape.lineTo(0.3, -0.72);
-    fishShape.lineTo(0, -0.56);
-    fishShape.lineTo(-0.3, -0.72);
+    if (!dream) {
+      fishShape.lineTo(0.3, -0.72);
+      fishShape.lineTo(0, -0.56);
+      fishShape.lineTo(-0.3, -0.72);
+    }
     fishShape.lineTo(-0.05, -0.36);
+    const tailShape = dream ? (new THREE.Shape()) : undefined;
+    if (dream) {
+      tailShape.moveTo(0, 0.08);
+      tailShape.lineTo(0.31, -0.38);
+      tailShape.lineTo(0, -0.22);
+      tailShape.lineTo(-0.31, -0.38);
+      tailShape.closePath();
+    }
+    const finShape = dream ? (new THREE.ShapeGeometry(tailShape)) : undefined;
+    if (dream) {
+      finShape.rotateX(Math.PI / 2);
+    }
     fishShape.quadraticCurveTo(-0.27, 0.15, 0, 0.6);
     const fishGeo = new THREE.ShapeGeometry(fishShape, 4);
     fishGeo.rotateX(Math.PI / 2); // 魚頭朝 +Z、平貼海面
@@ -1105,7 +1235,13 @@
       }
     });
     const fishMesh = makeInstanced(fishGeo, fishMat, fishList.length, true);
-    fishMesh.renderOrder = 2;
+    const tails = dream ? (makeInstanced(finShape, fishMat, fishList.length, true)) : undefined;
+    if (dream) {
+      tails.renderOrder = fishMesh.renderOrder = 2;
+    }
+    if (!dream) {
+      fishMesh.renderOrder = 2;
+    }
 
     function updateFish(t) {
       for (let i = 0; i < fishList.length; i++) {
@@ -1113,19 +1249,42 @@
         const sc = f.school;
         const sign = sc.omega > 0 ? 1 : -1;
         const th = sc.omega * t + sc.phase - sign * f.da;
-        const r = sc.R + f.dr;
+        const r = dream ? (sc.R + f.dr + 0.23 * Math.sin(2 * th + f.wig)) : (sc.R + f.dr);
         const x = sc.cx + Math.cos(th) * r;
         const z = sc.cz + Math.sin(th) * r;
         const dx = -Math.sin(th) * sign;
         const dz = Math.cos(th) * sign;
         const yaw = Math.atan2(dx, dz) + Math.sin(t * 7 + f.wig) * 0.16;
-        fishMesh.setMatrixAt(i, setDummy(x, waveY(x, z, t) + 0.17, z, 0, yaw, 0, f.s));
+        const y = dream ? (waveY(x, z, t) * 0.29 + 0.12) : undefined;
+        if (dream) {
+          fishMesh.setMatrixAt(i, setDummy(x, y, z, 0, yaw, 0, f.s));
+        }
+        const beat = dream ? (Math.sin(t * 8.4 + f.wig) * 0.53) : undefined;
+        if (dream) {
+          tails.setMatrixAt(i, setDummy(x - Math.sin(yaw) * 0.34 * f.s, y, z - Math.cos(yaw) * 0.34 * f.s, 0, yaw + beat, 0, f.s));
+        }
+        if (!dream) {
+          fishMesh.setMatrixAt(i, setDummy(x, waveY(x, z, t) + 0.17, z, 0, yaw, 0, f.s));
+        }
       }
-      fishMesh.instanceMatrix.needsUpdate = true;
+      if (dream) {
+        tails.instanceMatrix.needsUpdate = fishMesh.instanceMatrix.needsUpdate = true;
+      } else {
+        fishMesh.instanceMatrix.needsUpdate = true;
+      }
     }
 
     // 3b. 外海躍水海豚（2 處生態點 × 2 隻，單一 InstancedMesh）
-    const dolphinGeo = mergeParts([
+    const dolphinGeo = dream ? (mergeParts([
+      { geo: new THREE.SphereGeometry(1, 10, 8), color: 0x5d7f9e, scale: [0.42, 0.42, 1.25] },
+      { geo: new THREE.SphereGeometry(1, 10, 8), color: 0xdbe7f0, pos: [0, -0.14, 0.12], scale: [0.34, 0.3, 1.0] },
+      { geo: new THREE.ConeGeometry(0.15, 0.5, 6), color: 0x5d7f9e, pos: [0, -0.06, 1.38], rot: [Math.PI / 2, 0, 0] },
+      { geo: new THREE.ConeGeometry(0.24, 0.55, 4), color: 0x4a6a88, pos: [0, 0.5, -0.12], rot: [-0.5, 0, 0], scale: [0.3, 1, 1] },
+      { geo: new THREE.BoxGeometry(0.55, 0.05, 0.25), color: 0x4a6a88, pos: [0.38, -0.2, 0.35], rot: [0, 0, -0.4] },
+      { geo: new THREE.BoxGeometry(0.55, 0.05, 0.25), color: 0x4a6a88, pos: [-0.38, -0.2, 0.35], rot: [0, 0, 0.4] },
+      { geo: new THREE.ConeGeometry(0.24, 0.75, 6), color: 0x5d7f9e, pos: [0, 0, -1.45], rot: [-Math.PI / 2, 0, 0] },
+      ...[-1, 1].map(side => ({ geo: new THREE.SphereGeometry(1, 6, 5), color: 0x050815, pos: [0.3 * side, 0.13, 0.81], scale: [0.064, 0.062, 0.062] }))
+    ])) : (mergeParts([
       { geo: new THREE.SphereGeometry(1, 10, 8), color: 0x5d7f9e, scale: [0.42, 0.42, 1.25] },
       { geo: new THREE.SphereGeometry(1, 10, 8), color: 0xdbe7f0, pos: [0, -0.14, 0.12], scale: [0.34, 0.3, 1.0] },
       { geo: new THREE.ConeGeometry(0.15, 0.5, 6), color: 0x5d7f9e, pos: [0, -0.06, 1.38], rot: [Math.PI / 2, 0, 0] },
@@ -1134,7 +1293,7 @@
       { geo: new THREE.BoxGeometry(0.55, 0.05, 0.25), color: 0x4a6a88, pos: [-0.38, -0.2, 0.35], rot: [0, 0, 0.4] },
       { geo: new THREE.ConeGeometry(0.24, 0.75, 6), color: 0x5d7f9e, pos: [0, 0, -1.45], rot: [-Math.PI / 2, 0, 0] },
       { geo: new THREE.BoxGeometry(1.05, 0.06, 0.36), color: 0x4a6a88, pos: [0, 0, -1.86] }
-    ]);
+    ]));
     const dolphinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, flatShading: true });
     const dolphinSites = [
       { c: polar(-33, 95.5), dirDeg: -33 + 90 + 12, period: 5.2, jumpDur: 1.7, L: 8.2, H: 3.1 },
@@ -1153,6 +1312,12 @@
     const dolphinMesh = makeInstanced(dolphinGeo, dolphinMat, dolphins.length, true);
 
     // 水花粒子池 + 水花環池
+    const flukes = dream ? (makeInstanced(mergeParts([-1, 1].map(side => ({
+      geo: new THREE.SphereGeometry(1, 7, 5), color: 0x4a6a88,
+      pos: [0.31 * side, 0, -0.17], rot: [0, side * 0.37, 0], scale: [0.43, 0.065, 0.18]
+    }))), dolphinMat, dolphins.length, true)) : undefined;
+    const hinge = dream ? (new THREE.Matrix4().makeTranslation(0, 0, -1.64)) : undefined;
+    const flick = dream ? (new THREE.Matrix4()) : undefined;
     const SPLASH_POOL = 72;
     const splashGeo = new THREE.IcosahedronGeometry(0.15, 0);
     const splashMat = new THREE.MeshBasicMaterial({ color: 0xf2fbff });
@@ -1171,21 +1336,42 @@
     let ringCursor = 0;
 
     function spawnSplash(x, z, power) {
-      for (let k = 0; k < 9; k++) {
-        const p = splashParticles[splashCursor];
-        splashCursor = (splashCursor + 1) % SPLASH_POOL;
-        const ang = rand() * TAU;
-        const spd = rr(1.2, 2.6) * power;
-        p.alive = true;
-        p.x = x;
-        p.y = 0.25;
-        p.z = z;
-        p.vx = Math.cos(ang) * spd;
-        p.vz = Math.sin(ang) * spd;
-        p.vy = rr(3.0, 5.2) * power;
-        p.age = 0;
-        p.life = rr(0.75, 1.1);
-        p.s = rr(0.8, 1.4);
+      const count = dream ? (Math.min(innerWidth, innerHeight) < 600 ? 5 : 9) : undefined;
+      if (dream) {
+        for (let k = 0; k < count; k++) {
+          const p = splashParticles[splashCursor];
+          splashCursor = (splashCursor + 1) % SPLASH_POOL;
+          const ang = rand() * TAU;
+          const spd = rr(1.2, 2.6) * power;
+          p.alive = true;
+          p.x = x;
+          p.y = 0.25;
+          p.z = z;
+          p.vx = Math.cos(ang) * spd;
+          p.vz = Math.sin(ang) * spd;
+          p.vy = rr(3.0, 5.2) * power;
+          p.age = 0;
+          p.life = rr(0.75, 1.1);
+          p.s = rr(0.8, 1.4);
+        }
+      }
+      if (!dream) {
+        for (let k = 0; k < 9; k++) {
+          const p = splashParticles[splashCursor];
+          splashCursor = (splashCursor + 1) % SPLASH_POOL;
+          const ang = rand() * TAU;
+          const spd = rr(1.2, 2.6) * power;
+          p.alive = true;
+          p.x = x;
+          p.y = 0.25;
+          p.z = z;
+          p.vx = Math.cos(ang) * spd;
+          p.vz = Math.sin(ang) * spd;
+          p.vy = rr(3.0, 5.2) * power;
+          p.age = 0;
+          p.life = rr(0.75, 1.1);
+          p.s = rr(0.8, 1.4);
+        }
       }
       const r = splashRings[ringCursor];
       ringCursor = (ringCursor + 1) % RING_POOL;
@@ -1204,7 +1390,14 @@
         if (p >= 1) {
           d.emerged = false;
           d.dived = false;
-          dolphinMesh.setMatrixAt(i, setDummy(0, -20, 0, 0, 0, 0, 0.0001));
+          const hidden = dream ? (setDummy(0, -20, 0, 0, 0, 0, 0.0001)) : undefined;
+          if (dream) {
+            dolphinMesh.setMatrixAt(i, hidden);
+            flukes.setMatrixAt(i, hidden);
+          }
+          if (!dream) {
+            dolphinMesh.setMatrixAt(i, setDummy(0, -20, 0, 0, 0, 0, 0.0001));
+          }
           continue;
         }
         const base = 0.8;
@@ -1221,6 +1414,10 @@
         const m = setDummy(x, y, z, pitch, Math.atan2(site.dx, site.dz), 0, d.s);
         dummy.rotation.order = "XYZ";
         dolphinMesh.setMatrixAt(i, m);
+        if (dream) {
+          flick.makeRotationX(0.49 * Math.sin(p * TAU * 1.5));
+          flukes.setMatrixAt(i, tmpM.multiplyMatrices(m, hinge).multiply(flick));
+        }
         const pCross = 0.5 - 0.5 * Math.sqrt(1 - base / h);
         if (!d.emerged && p >= pCross) {
           d.emerged = true;
@@ -1231,7 +1428,11 @@
           spawnSplash(x, z, 0.85);
         }
       }
-      dolphinMesh.instanceMatrix.needsUpdate = true;
+      if (dream) {
+        flukes.instanceMatrix.needsUpdate = dolphinMesh.instanceMatrix.needsUpdate = true;
+      } else {
+        dolphinMesh.instanceMatrix.needsUpdate = true;
+      }
 
       for (let i = 0; i < SPLASH_POOL; i++) {
         const sp = splashParticles[i];
@@ -1338,7 +1539,11 @@
     }));
     const cloudMesh = makeInstanced(cloudPuffGeo, skyCloudMat, clouds.length * PUFFS.length, true);
 
-    function updateClouds(t) {
+    function updateClouds(t, scale) {
+      if (dream) {
+        cloudMesh.visible = scale > 0.01;
+        if (!cloudMesh.visible) return;
+      }
       let idx = 0;
       for (let i = 0; i < clouds.length; i++) {
         const c = clouds[i];
@@ -1347,7 +1552,7 @@
         const edge = Math.min(x - CLOUD_X_MIN, CLOUD_X_MIN + CLOUD_SPAN - x);
         const e = Math.min(1, Math.max(0, edge / 30));
         const fade = e * e * (3 - 2 * e); // smoothstep：邊界處縮小隱沒，另一側平滑長出
-        const s = c.scale * Math.max(0.0001, fade);
+        const s = dream ? (c.scale * Math.max(0.0001, fade) * scale) : (c.scale * Math.max(0.0001, fade));
         dummy.position.set(x, c.y + Math.sin(t * 0.25 + c.bobPh) * 0.5, c.z);
         // 以旋轉 180° 取代負縮放鏡像（InstancedMesh 不會依實例行列式翻轉面向）
         dummy.rotation.set(0, c.yaw + (c.flip < 0 ? Math.PI : 0), 0);
@@ -1694,7 +1899,11 @@
       return out;
     }
 
-    function updatePlanes(t) {
+    function updatePlanes(t, scale) {
+      if (dream) {
+        planeMesh.visible = trailMesh.visible = scale > 0.01;
+        if (!planeMesh.visible) return;
+      }
       for (let i = 0; i < planes.length; i++) {
         const pl = planes[i];
         planePos(pl, t, tmpV);
@@ -1707,11 +1916,15 @@
         const phi = pl.omega * t + pl.phase;
         const bank = -Math.sign(pl.b) * (0.18 + 0.4 * Math.pow(Math.cos(phi), 2));
         dummy.rotation.order = "YXZ";
-        planeMesh.setMatrixAt(i, setDummy(tmpV.x, tmpV.y, tmpV.z, pitch, yaw, bank, pl.s));
+        if (dream) {
+          planeMesh.setMatrixAt(i, setDummy(tmpV.x, tmpV.y, tmpV.z, pitch, yaw, bank, pl.s * scale));
+        } else {
+          planeMesh.setMatrixAt(i, setDummy(tmpV.x, tmpV.y, tmpV.z, pitch, yaw, bank, pl.s));
+        }
         dummy.rotation.order = "XYZ";
         for (let k = 0; k < TRAIL_N; k++) {
           planePos(pl, t - (k + 1) * 0.09, tmpV2);
-          const sc = (1 - k / TRAIL_N) * 1.1;
+          const sc = dream ? ((1 - k / TRAIL_N) * 1.1 * scale) : ((1 - k / TRAIL_N) * 1.1);
           trailMesh.setMatrixAt(i * TRAIL_N + k, setDummy(tmpV2.x, tmpV2.y, tmpV2.z, 0, t * 2 + k, 0, sc));
         }
       }
@@ -1735,9 +1948,10 @@
     const COL_SAIL_NIGHT_WAKE = new THREE.Color(0xb8e2ff);
 
     function applyNightMix(m, t) {
-      haloMat.opacity = 0.26 - 0.14 * m;
-      waveBrightness = 0.5 - 0.32 * m;
-
+      if (!dream) {
+        haloMat.opacity = 0.26 - 0.14 * m;
+        waveBrightness = 0.5 - 0.32 * m;
+      }
       sailWakeMat.color.copy(COL_DAY_WHITE).lerp(COL_SAIL_NIGHT_WAKE, m);
       sailWakeMat.opacity = 0.85 - 0.36 * m;
       dataWakeMat.color.copy(COL_DAY_WHITE).lerp(COL_DATA_NIGHT_WAKE, m);
@@ -1771,7 +1985,7 @@
       }
     }
 
-    function update(t) {
+    function update(t, viewDistance = Infinity) {
       const dt = lastT === null ? 0.016 : Math.min(0.1, Math.max(0, t - lastT));
       lastT = t;
       const targetNight = night ? 1 : 0;
@@ -1787,22 +2001,40 @@
       updateBuoys(t);
       updateFish(t);
       updateDolphins(t, dt);
-      updateClouds(t);
+      // 近看島嶼時逐漸收起可能穿過鏡頭的高空裝飾，保留可互動的海鷗。
+      const skyScale = dream ? (THREE.MathUtils.smoothstep(viewDistance, 54, 144)) : undefined;
+      if (dream) {
+        updateClouds(t, skyScale);
+      }
+      if (!dream) {
+        updateClouds(t);
+      }
       updateBalloons(t);
       updateGulls(t);
-      updatePlanes(t);
+      if (dream) {
+        updatePlanes(t, skyScale);
+      } else {
+        updatePlanes(t);
+      }
     }
 
     setNight(night);
     update(0);
+    const targets = dream ? ([...gullTargets, ...seaTargets]) : undefined;
+    if (dream) {
+      if (duckCruiser) targets.push(...duckCruiser.pivot.children.filter(obj => obj.isMesh));
+    }
 
     return {
       root,
       update,
       pickPlayfulTarget: (raycaster) => {
-        const targets = duckCruiser ? [...duckCruiser.pivot.children.filter((obj) => obj.isMesh), ...gullTargets] : gullTargets;
+        const targets = !dream ? (duckCruiser ? [...duckCruiser.pivot.children.filter((obj) => obj.isMesh), ...gullTargets] : gullTargets) : undefined;
         const hit = raycaster.intersectObjects(targets, false)[0];
         if (!hit) return null;
+        if (dream) {
+          if (hit.object.userData.play) return { type: "seaFriend", play: hit.object.userData.play, distance: hit.distance };
+        }
         const index = hit.object.userData.playfulGullIndex;
         return Number.isInteger(index) ? { type: "gull", index, distance: hit.distance } : { type: "duck", distance: hit.distance };
       },

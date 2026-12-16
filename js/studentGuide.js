@@ -1,3 +1,6 @@
+import { dream } from './theme.js';
+import { islandArt } from "./voyageArt.js";
+
 /* 學生首次登島引導與可重看的使用說明 */
 (() => {
   const Store = window.Store;
@@ -15,7 +18,7 @@
   const isLocked = () => !!(AV && typeof AV.isAvatarLocked === "function" && AV.isAvatarLocked(AV.getState()));
   const remember = () => {
     const key = seenKey();
-    if (key) try { localStorage.setItem(key, "seen"); } catch {}
+    if (key) try { (window.StudentStorage || localStorage).setItem(key, "seen"); } catch {}
   };
 
   const welcome = document.createElement("div");
@@ -23,7 +26,7 @@
   welcome.id = "studentWelcome";
   welcome.hidden = true;
   welcome.innerHTML = `<section class="student-guide-card" role="dialog" aria-modal="true" aria-labelledby="studentWelcomeTitle">
-    <div class="student-guide-icon" aria-hidden="true">🏝️</div>
+    <div class="student-guide-icon" aria-hidden="true">${dream ? islandArt("create") : "🏝️"}</div>
     <p class="student-guide-kicker">你的冒險從這裡開始</p>
     <h2 id="studentWelcomeTitle">歡迎來到資訊課程島！</h2>
     <p>先選定自己的角色，再挑選島嶼、學習課程並完成挑戰。</p>
@@ -45,11 +48,11 @@
       <p>第一次使用，建議先完成角色設定，再開始學習。</p>
       <button type="button" class="student-guide-primary" data-guide="start">▶ 重看新手教學</button>
       <details open><summary>① 登入與角色設定</summary><p>選擇老師、班級、座號並輸入真實姓名及驗證碼。首次登入須設定驗證碼；忘記時請找老師重設。</p><p>開啟「學習成果 → 基礎造型」，預覽角色並確認鎖定。基礎角色鎖定後不能更換；裝備、表情等仍可變更。鎖定前完成的任務不補發星幣與兌換券。</p><button type="button" data-guide="results">前往角色設定</button></details>
-      <details><summary>② 找課程與開始挑戰</summary><p>在島嶼地圖點選主題，也可以切換「學期航程」或「清單」。開啟島嶼後，到「課程內容」閱讀教材、使用學習單並進入單元測驗。測驗可選易、中、難；達及格分數才算通關。</p><button type="button" data-guide="map">查看島嶼地圖</button><button type="button" data-guide="list">查看課程清單</button></details>
-      <details><summary>③ 星幣、兌換券與裝備</summary><p>鎖定角色後，完成符合條件的挑戰可取得獎勵。到「學習成果 → 神裝商店」查看星幣與初階、進階、大師券的餘額，並確認裝備所需數量再兌換。</p><button type="button" data-guide="shop">前往神裝商店</button></details>
-      <details><summary>④ 成果、徽章與排行榜</summary><p>「學習成果」可看角色、進度、雷達圖及徽章；「年級風雲榜」可切換本校／全國及年級。榜單會隱藏部分姓名，保護學生隱私。</p><button type="button" data-guide="results">查看學習成果</button><button type="button" data-guide="leaderboard">查看年級風雲榜</button></details>
+      <details><summary>② 找課程與開始挑戰</summary><p>在島嶼地圖點選主題，也可以切換「學期航程」或「清單」。開啟島嶼後，到「課程內容」閱讀教材、使用學習單並進入單元測驗。測驗可選易、中、難，達及格分數才算通關。點選進度條旁的題號可以跳題，打勾表示已作答。</p><button type="button" data-guide="map">查看島嶼地圖</button><button type="button" data-guide="list">查看課程清單</button></details>
+      <details><summary>③ 星幣、兌換券與裝備</summary><p>鎖定角色後，完成符合條件的挑戰可取得獎勵。到「學習成果 → 神裝商店」查看星幣與初階、進階、大師券的餘額，點選裝備後再點一次確認兌換。從「已擁有」可以穿戴或卸下裝備。</p><button type="button" data-guide="shop">前往神裝商店</button></details>
+      <details><summary>④ 成果、徽章與排行榜</summary><p>到「學習成果 → 成果徽章」查看雷達圖、各島進度與徽章。「年級風雲榜」可切換本校／全國及年級。榜單會隱藏部分姓名，保護學生隱私。</p><button type="button" data-guide="progress">查看成果徽章</button><button type="button" data-guide="leaderboard">查看年級風雲榜</button></details>
       <details><summary>⑤ 島嶼實作與進階挑戰</summary><p>部分島嶼提供微實作、島嶼任務及進階試煉。先閱讀該頁的任務說明，完成後再查看成果與獎勵；解鎖條件會在畫面中提示。</p></details>
-      <details><summary>⑥ 地圖角色互動</summary><p>在 3D 地圖點海鷗，牠會短暫下墜後飛起；點主題島守護 NPC，牠會高興地跳起來並與你說話。點黃色小鴨會加速，快速點兩下會繞圈噴水。這些互動不影響測驗成績及星幣。</p></details>
+      <details><summary>⑥ 地圖角色互動</summary><p>在 3D 地圖點海鷗，牠會短暫下墜後飛起。點主題島守護 NPC，牠會高興地跳起來並與你說話。點黃色小鴨會加速，快速點兩下會繞圈噴水。${dream ? "還可以點樹冠、風車、機器人和小動物，看看牠們的反應。" : ""}這些互動不影響測驗成績及星幣。</p></details>
       <details><summary>⑦ 教師使用</summary><p>老師可從登入頁的「教師入口」進入教師戰情室，查看班級進度、名冊、錯題與任務派發。帳號或密碼問題請由任課教師處理。</p></details>
     </div>
   </section>`;
@@ -97,7 +100,7 @@
       button.textContent = "下一步：認識島嶼地圖";
     } else {
       title.textContent = "選一座島開始學習";
-      body.textContent = "點地圖上的島嶼，開啟「課程內容」閱讀教材與參加測驗；也可以切換上方的清單找課程。";
+      body.textContent = "點地圖上的島嶼，開啟「課程內容」閱讀教材與參加測驗；也可以切換到「清單」找課程。";
       button.textContent = "完成教學，開始探索";
     }
   }
@@ -134,7 +137,8 @@
       return;
     }
     closeOverlay(help);
-    if (action === "results" || action === "shop") window.Results?.open(action === "shop" ? "shop" : "look");
+    if (action === "results") window.Results?.open("look");
+    if (action === "shop" || action === "progress") window.Results?.open(action);
     if (action === "leaderboard") document.getElementById("leaderboardBtn")?.click();
     if (action === "map" || action === "list") document.querySelector(`[data-view="${action}"]`)?.click();
   }
@@ -156,10 +160,10 @@
   }, true);
   function scheduleWelcome(delay) {
     const key = seenKey();
-    try { if (!key || localStorage.getItem(key)) return; } catch { return; }
+    try { if (!key || (window.StudentStorage || localStorage).getItem(key)) return; } catch { return; }
     setTimeout(() => {
       let wasSeen = false;
-      try { wasSeen = !!localStorage.getItem(key); } catch { return; }
+      try { wasSeen = !!(window.StudentStorage || localStorage).getItem(key); } catch { return; }
       if (!wasSeen && Store.profile && seenKey() === key && tour.hidden && help.hidden && welcome.hidden &&
           !document.querySelector(".modal-wrap.show, #drawer.open") && !window.isTeacherCockpitOpen?.()) {
         showOverlay(welcome, '[data-guide="start"]');

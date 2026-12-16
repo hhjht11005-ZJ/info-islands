@@ -11,7 +11,7 @@
   const STORAGE_KEY = "ii:audio_muted";
   let isMuted = false;
   try {
-    isMuted = localStorage.getItem(STORAGE_KEY) === "1";
+    isMuted = (window.StudentStorage || localStorage).getItem(STORAGE_KEY) === "1";
   } catch (e) {}
 
   let ctx = null;
@@ -210,7 +210,7 @@
   function setMuted(mute) {
     isMuted = Boolean(mute);
     try {
-      localStorage.setItem(STORAGE_KEY, isMuted ? "1" : "0");
+      (window.StudentStorage || localStorage).setItem(STORAGE_KEY, isMuted ? "1" : "0");
     } catch (e) {}
 
     if (!isMuted) {

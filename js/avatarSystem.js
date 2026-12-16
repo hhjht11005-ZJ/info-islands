@@ -1255,7 +1255,7 @@
   }
   function readGuestLabCompleted() {
     try {
-      const raw = JSON.parse(localStorage.getItem(labKey(null)) || "[]");
+      const raw = JSON.parse((window.StudentStorage || localStorage).getItem(labKey(null)) || "[]");
       return sanitizeLabList(raw);
     } catch { return []; }
   }
@@ -1394,6 +1394,8 @@
   function sanitizeState(raw) {
     const st = blankState();
     if (raw && typeof raw === "object") {
+      st.syncVersion = Math.max(0, Number(raw.syncVersion) || 0);
+      st.reselectAllowed = raw.reselectAllowed === true;
       st.teacherWallet = sanitizeTeacherWallet(raw.teacherWallet);
       st.look = normalizeLook(raw.look);
       const rawLocked = raw.presetLocked === true;
@@ -1496,10 +1498,10 @@
       return syncStateBalanceFields(guestState);
     }
     let raw = null;
-    try { raw = JSON.parse(localStorage.getItem(stateKey(p)) || "null"); } catch { raw = null; }
+    try { raw = JSON.parse((window.StudentStorage || localStorage).getItem(stateKey(p)) || "null"); } catch { raw = null; }
     const st = sanitizeState(raw);
     try {
-      const extraLabs = sanitizeLabList(JSON.parse(localStorage.getItem(labKey(p)) || "[]"));
+      const extraLabs = sanitizeLabList(JSON.parse((window.StudentStorage || localStorage).getItem(labKey(p)) || "[]"));
       if (extraLabs.length) st.labCompleted = Array.from(new Set([...st.labCompleted, ...extraLabs]));
     } catch {}
     if (window.Store && typeof window.Store.getCitadelTokens === "function") {
@@ -1527,28 +1529,23 @@
     return synced;
   }
   function saveState(st, opt = {}) {
+    st.syncVersion = Math.max(Date.now(), (Number(st.syncVersion) || 0) + 1);
     syncStateBalanceFields(st);
     const p = profile();
     if (!p) {
       guestState = st;
-      try { localStorage.setItem(labKey(null), JSON.stringify(st.labCompleted || [])); } catch (e) { console.warn(e); }
+      try { (window.StudentStorage || localStorage).setItem(labKey(null), JSON.stringify(st.labCompleted || [])); } catch (e) { console.warn(e); }
       return;
     }
     try {
-      localStorage.setItem(stateKey(p), JSON.stringify(st));
-      localStorage.setItem(labKey(p), JSON.stringify(st.labCompleted || []));
+      (window.StudentStorage || localStorage).setItem(stateKey(p), JSON.stringify(st));
+      (window.StudentStorage || localStorage).setItem(labKey(p), JSON.stringify(st.labCompleted || []));
     } catch (e) { console.warn(e); }
     if (opt.syncCloud !== false && window.Store && typeof window.Store.saveAvatarToCloud === "function") {
       const payload = buildCloudAvatarPayload(st);
-      if (opt.immediate) {
-        clearTimeout(cloudSyncTimer);
-        window.Store.saveAvatarToCloud(payload, p);
-      } else {
-        clearTimeout(cloudSyncTimer);
-        cloudSyncTimer = setTimeout(() => {
-          window.Store.saveAvatarToCloud(buildCloudAvatarPayload(getState()), p);
-        }, 450);
-      }
+      // 儲存請求先進入持久佇列，快速登出仍可補送。
+      clearTimeout(cloudSyncTimer);
+      void window.Store.saveAvatarToCloud(payload, p);
     }
   }
   function resetGuestState({ silent = false } = {}) {
@@ -1556,8 +1553,8 @@
     cloudSyncTimer = null;
     guestState = blankState();
     try {
-      localStorage.removeItem(labKey(null));
-      localStorage.removeItem("ii:microlab:stages:guest");
+      (window.StudentStorage || localStorage).removeItem(labKey(null));
+      (window.StudentStorage || localStorage).removeItem("ii:microlab:stages:guest");
     } catch {}
     if (!silent) {
       emit();
@@ -1570,8 +1567,8 @@
     if (resetGuest) {
       guestState = blankState();
       try {
-        localStorage.removeItem(labKey(null));
-        localStorage.removeItem("ii:microlab:stages:guest");
+        (window.StudentStorage || localStorage).removeItem(labKey(null));
+        (window.StudentStorage || localStorage).removeItem("ii:microlab:stages:guest");
       } catch {}
     }
     if (targetProfile && targetProfile.cls && targetProfile.name) {
@@ -1589,9 +1586,9 @@
         nameVariants.forEach((nm) => {
           const sp = { cls: clsStr, seat: sv, name: nm };
           try {
-            localStorage.removeItem(stateKey(sp));
-            localStorage.removeItem(labKey(sp));
-            localStorage.removeItem(`ii:microlab:stages:${clsStr}-${sv}-${nm}`);
+            (window.StudentStorage || localStorage).removeItem(stateKey(sp));
+            (window.StudentStorage || localStorage).removeItem(labKey(sp));
+            (window.StudentStorage || localStorage).removeItem(`ii:microlab:stages:${clsStr}-${sv}-${nm}`);
           } catch {}
         });
       });
@@ -1615,8 +1612,8 @@
       const nextState = sanitizeState(cloudAv);
       syncStateBalanceFields(nextState);
       try {
-        localStorage.setItem(stateKey(p), JSON.stringify(nextState));
-        localStorage.setItem(labKey(p), JSON.stringify(nextState.labCompleted || []));
+        (window.StudentStorage || localStorage).setItem(stateKey(p), JSON.stringify(nextState));
+        (window.StudentStorage || localStorage).setItem(labKey(p), JSON.stringify(nextState.labCompleted || []));
       } catch (e) { console.warn(e); }
       emit();
       document.dispatchEvent(new CustomEvent("ii:microlab-updated", { detail: { restored: true } }));
@@ -1625,7 +1622,7 @@
 
     if (!cloudAv || typeof cloudAv !== "object") return getState();
     let localRaw = null;
-    try { localRaw = JSON.parse(localStorage.getItem(stateKey(p)) || "null"); } catch { localRaw = null; }
+    try { localRaw = JSON.parse((window.StudentStorage || localStorage).getItem(stateKey(p)) || "null"); } catch { localRaw = null; }
     const localSt = sanitizeState(localRaw);
     const cloudSt = sanitizeState(cloudAv);
     const mergedUnlocked = Array.from(new Set([...localSt.unlocked, ...cloudSt.unlocked]));
@@ -1688,8 +1685,8 @@
     });
     syncStateBalanceFields(merged);
     try {
-      localStorage.setItem(stateKey(p), JSON.stringify(merged));
-      localStorage.setItem(labKey(p), JSON.stringify(merged.labCompleted || []));
+      (window.StudentStorage || localStorage).setItem(stateKey(p), JSON.stringify(merged));
+      (window.StudentStorage || localStorage).setItem(labKey(p), JSON.stringify(merged.labCompleted || []));
     } catch (e) { console.warn(e); }
     emit();
     return merged;
@@ -2259,6 +2256,7 @@
     const overall = cc && typeof cc.calculateOverallCompletion === "function"
       ? cc.calculateOverallCompletion(evs)
       : null;
+    evs.cloudSummary = window.Store?.profile?.cloudSummary;
     const sum = window.Store && window.Store.summarizeQuizEvents ? window.Store.summarizeQuizEvents(evs) : { totalScore: 0, crowns: 0, quizCount: 0 };
     const isl = Array.isArray(window.ISLANDS) ? window.ISLANDS : [];
     const totalUnits = overall ? overall.totalUnits : isl.reduce((n, i) => n + ((i.sequence && i.sequence.length) || 0), 0);
@@ -2455,7 +2453,7 @@
   function setLook(key, val) {
     const st = getState();
     if (key === "hair") {
-      if (isAvatarLocked(st) && val !== st.look.hair) {
+      if (isAvatarLocked(st) && !st.reselectAllowed && val !== st.look.hair) {
         return { ok: false, locked: true, msg: "🔒 你已選定專屬造型，無法更換其他角色；快去闖關解鎖帽子、衣服、武器與寵物來自由搭配吧！" };
       }
       const next = normalizeLook({ ...st.look, hair: val });
@@ -2473,6 +2471,18 @@
     if (!profile()) return { ok: false, msg: "請先登入探險護照！" };
     const chosenPresetId = (st.look && st.look.hair) ? String(st.look.hair).trim() : "";
     if (!chosenPresetId) return { ok: false, msg: "請先選擇一位專屬角色造型！" };
+    if (st.reselectAllowed) {
+      st.presetLocked = true;
+      st.presetId = chosenPresetId;
+      st.reselectAllowed = false;
+      Object.keys(st.equipped).forEach(slot => {
+        const item = ITEM_MAP[st.equipped[slot]];
+        if (item?.exclusiveFor && item.exclusiveFor !== chosenPresetId) delete st.equipped[slot];
+      });
+      saveState(st, { immediate: true });
+      emit();
+      return { ok: true, state: st };
+    }
     if (isAvatarLocked(st)) return { ok: true, already: true, state: st };
 
     // 快照鎖定前已通過的所有測驗關卡與成就，鎖定當下與之前過關項目絕不補發兌換券或星幣

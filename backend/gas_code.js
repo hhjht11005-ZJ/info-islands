@@ -10,8 +10,7 @@
  *   - 每位註冊教師皆自動建立一份獨立 Google 試算表（sheetId），內含：
  *       Leaderboard, WrongLogs, Roster, Config, 名冊, 紀錄(全部), 班級XXX...
  *
- * 相容性保留：
- *   - 若未帶 teacherId（單校舊版模式），自動使用總控主試算表及指令碼屬性 TEACHER_PASSWORD（預設 "info2026"）。
+ * 教師管理使用註冊帳號與限時憑證，不接受預設管理密碼。
  */
 var TZ = "Asia/Taipei";
 var SHEET_ROSTER = "名冊";
@@ -110,9 +109,37 @@ function doPost(e) {
   return jsonOut_(out);
 }
 
+/* A token is issued only after PIN verification and revoked by teacher deletion. */
+function studentAccess_(ss, key, issue) {
+  var sh = sheetOn_(ss, "StudentAccess", ["學生識別鍵", "登入憑證"]);
+  var rows = sh.getDataRange().getValues();
+  for (var i = 1; i < rows.length; i++) if (String(rows[i][0]) === key) return String(rows[i][1]);
+  if (!issue) return "";
+  var token = Utilities.getUuid();
+  sh.appendRow([key, token]);
+  return token;
+}
+function authorizeStudentWrite_(req) {
+  var ctx = resolveStudentContext_(req);
+  if (ctx.error) return { status: "error", message: ctx.error };
+  var cls = String(req.className || req.cls || "").trim();
+  var key = parseGrade_(req.grade, cls) + "_" + cls + "_" + Number(req.seat);
+  var token = studentAccess_(ctx.targetSs, key, false);
+  if (!token || !req.studentToken || String(req.studentToken) !== token) {
+    return { ok: false, status: "student_session_expired", message: "學生資料已重設或登入已失效，請重新登入" };
+  }
+  return null;
+}
+
 function dispatchPost_(req) {
   if (!req || typeof req !== "object") return { ok: false, status: "error", message: "無效的請求" };
   if (req.action === "register_teacher") return registerTeacher_(req);
+  if (req.action === "teacher_logout") {
+    var auth = authenticateTeacher_(req);
+    if (!auth.ok) return { status: "unauthorized" };
+    deleteMatchingRowsReverse_(masterSs_().getSheetByName("TeacherSessions"), function (row) { return String(row[0]) === hashPassword_(req.sessionToken); });
+    return { status: "ok" };
+  }
   if (req.action === "teacher_login") return teacherLogin_(req);
   if (req.action === "teacher_dashboard") return teacherDashboard_(req);
   if (req.action === "save_roster") return saveRoster_(req);
@@ -123,6 +150,11 @@ function dispatchPost_(req) {
   if (req.action === "save_config") return saveConfig_(req);
 
   if (req.action === "student_login") return studentLogin_(req);
+  var isStudentWrite = req.action === "save_avatar" || req.action === "login" || req.action === "submit" || (req.className !== undefined && req.seat !== undefined && req.name !== undefined);
+  if (isStudentWrite) {
+    var denied = authorizeStudentWrite_(req);
+    if (denied) return denied;
+  }
   if (req.action === "save_avatar") return saveStudentAvatar_(req);
   if (req.action === "login" || req.action === "submit") return route_(req);
   if (req.className !== undefined && req.seat !== undefined && req.name !== undefined) {
@@ -379,7 +411,40 @@ function resolveStudentContext_(req) {
   };
 }
 
-function authenticateTeacher_(req) {
+function issueTeacherSession_(teacher) {
+  var token = Utilities.getUuid();
+  var expiresAt = Date.now() + 4 * 60 * 60 * 1000;
+  var sh = sheetOn_(masterSs_(), "TeacherSessions", ["憑證雜湊", "教師代碼", "期限"]);
+  var rows = sh.getDataRange().getValues();
+  for (var i = rows.length - 1; i >= 1; i--) if (Number(rows[i][2]) < Date.now()) sh.deleteRow(i + 1);
+  sh.appendRow([hashPassword_(token), teacher.teacherId, expiresAt]);
+  return { sessionToken: token, expiresAt: expiresAt };
+}
+function authenticateTeacherSession_(req) {
+  var sh = sheetOn_(masterSs_(), "TeacherSessions", ["憑證雜湊", "教師代碼", "期限"]);
+  var rows = sh.getDataRange().getValues();
+  var digest = hashPassword_(req.sessionToken);
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]) !== digest || Number(rows[i][2]) <= Date.now()) continue;
+    if (req.teacherId && String(req.teacherId) !== String(rows[i][1])) return { ok: false, message: "教師憑證不符" };
+    var teacher = findTeacherById_(masterSs_(), String(rows[i][1]));
+    if (!teacher) break;
+    return { ok: true, teacher: { teacherId: teacher.teacherId, schoolName: teacher.schoolName, teacherName: teacher.teacherName, account: teacher.account }, targetSs: openTeacherSpreadsheet_(teacher, masterSs_()) };
+  }
+  return { ok: false, message: "教師登入已失效，請重新登入" };
+}
+function hashStudentPin_(pin) {
+  var salt = Utilities.getUuid();
+  return "pin-sha256:" + salt + ":" + hashPassword_(salt + pin);
+}
+function verifyStudentPin_(pin, stored) {
+  if (stored.indexOf("pin-sha256:") !== 0) return pin === stored;
+  var pieces = stored.split(":");
+  return hashPassword_(pieces[1] + pin) === pieces.slice(2).join(":");
+}
+function authenticateTeacher_(req, allowPassword) {
+  if (req.sessionToken) return authenticateTeacherSession_(req);
+  if (allowPassword !== true) return { ok: false, message: "請重新登入教師帳號" };
   var masterSs = masterSs_();
   var teacherId = String((req && req.teacherId) || "").trim();
   var account = String((req && req.account) || "").trim();
@@ -405,21 +470,7 @@ function authenticateTeacher_(req) {
     };
   }
 
-  // 相容舊版單師密碼模式
-  var expected = PropertiesService.getScriptProperties().getProperty("TEACHER_PASSWORD") || "info2026";
-  if (password !== String(expected)) {
-    return { ok: false, message: "密碼錯誤" };
-  }
-  return {
-    ok: true,
-    teacher: {
-      teacherId: "",
-      schoolName: "",
-      teacherName: "管理教師",
-      account: ""
-    },
-    targetSs: masterSs
-  };
+  return { ok: false, message: "請使用已註冊的教師帳號登入" };
 }
 
 /* ---------- 教師註冊開通與登入 ---------- */
@@ -470,6 +521,7 @@ function registerTeacher_(req) {
   };
   var payload = buildTeacherDashboardPayload_(newSs, teacherPublic);
   payload.isNewTeacher = true;
+  payload.session = issueTeacherSession_(teacherPublic);
   return payload;
 }
 
@@ -482,11 +534,13 @@ function teacherLogin_(req) {
   if (!password) {
     return { status: "unauthorized", message: "請輸入密碼" };
   }
-  var auth = authenticateTeacher_({ account: account, password: password });
+  var auth = authenticateTeacher_({ account: account, password: password }, true);
   if (!auth.ok) {
     return { status: "unauthorized", message: auth.message || "帳號或密碼錯誤" };
   }
-  return buildTeacherDashboardPayload_(auth.targetSs, auth.teacher);
+  var payload = buildTeacherDashboardPayload_(auth.targetSs, auth.teacher);
+  payload.session = issueTeacherSession_(auth.teacher);
+  return payload;
 }
 
 /* ---------- 名冊與學生列查詢 ---------- */
@@ -590,12 +644,12 @@ function studentLogin_(req) {
       var rowName = officialRosterName || String(hit.row[4] || "").trim() || canonicalName;
       lbSh.getRange(hit.rowNum, 5).setValue(rowName);
       lbSh.getRange(hit.rowNum, 8).setValue(ts);
-      lbSh.getRange(hit.rowNum, 9).setNumberFormat("@").setValue(String(pinCode).trim());
+      lbSh.getRange(hit.rowNum, 9).setNumberFormat("@").setValue(hashStudentPin_(pinCode));
     } else {
       var nextLbRow = lbSh.getLastRow() + 1;
       lbSh.getRange(nextLbRow, 9).setNumberFormat("@");
       lbSh.getRange(nextLbRow, 1, 1, LEADERBOARD_HEADER.length).setValues([[
-        studentKey, grade, className, seat, canonicalName, 0, 0, ts, String(pinCode).trim(), "", "[]"
+        studentKey, grade, className, seat, canonicalName, 0, 0, ts, hashStudentPin_(pinCode), "", "[]"
       ]]);
     }
 
@@ -606,6 +660,7 @@ function studentLogin_(req) {
       isNewPin: true,
       student: {
         studentKey: studentKey,
+        studentToken: studentAccess_(ss, studentKey, true),
         grade: grade,
         className: className,
         seat: seat,
@@ -613,19 +668,21 @@ function studentLogin_(req) {
         totalScore: hit ? (Number(hit.row[5]) || 0) : 0,
         crownCount: hit ? (Number(hit.row[6]) || 0) : 0,
         avatar: avatarObj,
-        progress: progressArr
+        progress: progressArr,
+        quizEvents: quizHistory_(ss, className, seat)
       }
     };
   }
 
   // 已設定過驗證碼 -> 核對驗證碼
-  if (pinCode !== existingPin) {
+  if (!verifyStudentPin_(pinCode, existingPin)) {
     return {
       status: "invalid_pin",
       message: "驗證碼錯誤！請輸入您初次設定的驗證碼（若忘記請洽資訊老師重設）"
     };
   }
 
+  if (existingPin.indexOf("pin-sha256:") !== 0) lbSh.getRange(hit.rowNum, 9).setValue(hashStudentPin_(pinCode));
   // 驗證成功 -> 回傳雲端外觀與過關進度
   var savedName = officialRosterName || String(hit.row[4] || "").trim() || canonicalName;
   var savedAvatar = safeJsonParse_(String(hit.row[9] || ""), null);
@@ -640,6 +697,7 @@ function studentLogin_(req) {
     isNewPin: false,
     student: {
       studentKey: studentKey,
+      studentToken: studentAccess_(ss, studentKey, true),
       grade: grade,
       className: className,
       seat: seat,
@@ -647,9 +705,36 @@ function studentLogin_(req) {
       totalScore: Number(hit.row[5]) || 0,
       crownCount: Number(hit.row[6]) || 0,
       avatar: savedAvatar,
-      progress: savedProgress
+      progress: savedProgress,
+      quizEvents: quizHistory_(ss, className, seat)
     }
   };
+}
+
+/* 每次測驗獨立保存，避免登入時推算分數。 */
+function quizHistory_(ss, className, seat, events) {
+  var sh = sheetOn_(ss, "QuizHistory", ["班級", "座號", "紀錄編號", "作答(JSON)"]);
+  var rows = sh.getDataRange().getValues();
+  var seen = {};
+  rows.slice(1).forEach(function (r) { seen[String(r[0]) + "_" + Number(r[1]) + "_" + r[2]] = true; });
+  (Array.isArray(events) ? events : []).forEach(function (ev) {
+    if (!ev || ev.type !== "quiz" || ev.legacyProgressOnly || !ev.eid || !ev.unit ||
+        !isFinite(ev.score) || ev.score < 0 || ev.score > 100 || !(ev.total > 0) ||
+        !(ev.correct >= 0 && ev.correct <= ev.total)) return;
+    var key = className + "_" + Number(seat) + "_" + ev.eid;
+    if (seen[key]) return;
+    var json = JSON.stringify(ev);
+    if (json.length > 45000) return;
+    sh.appendRow([className, Number(seat), ev.eid, json]);
+    rows.push([className, Number(seat), ev.eid, json]);
+    seen[key] = true;
+  });
+  return rows.slice(1).filter(function (r) { return String(r[0]) === String(className) && Number(r[1]) === Number(seat); })
+    .map(function (r) { return safeJsonParse_(r[3], null); }).filter(Boolean);
+}
+function acceptAvatar_(incoming, previous) {
+  if (previous && (Number(incoming.syncVersion) || 0) < (Number(previous.syncVersion) || 0)) return previous;
+  return mergeTeacherWallet_(incoming, previous);
 }
 
 /* ---------- 同步儲存學生角色外觀 / 鎖定狀態 ---------- */
@@ -676,7 +761,7 @@ function saveStudentAvatar_(req) {
   var studentKey = grade + "_" + className + "_" + seat;
   var lbSh = leaderboardSheetOn_(ss);
   var hit = findLeaderboardRowByKey_(lbSh, studentKey);
-  mergeTeacherWallet_(avatarObj, hit ? safeJsonParse_(String(hit.row[9] || ""), null) : null);
+  avatarObj = acceptAvatar_(avatarObj, hit ? safeJsonParse_(String(hit.row[9] || ""), null) : null);
   var avatarJson = JSON.stringify(avatarObj);
   var ts = now_();
 
@@ -764,7 +849,7 @@ function buildTeacherDashboardPayload_(ss, teacherPublic) {
         totalScore: Number(row[5]) || 0,
         crownCount: Number(row[6]) || 0,
         updatedAt: String(row[7] || ""),
-        pinCode: String(row[8] || "").trim(),
+        hasPin: Boolean(String(row[8] || "").trim()),
         avatar: avatarObj,
         completedProgress: progressArr
       });
@@ -913,6 +998,7 @@ function resetStudentPin_(req) {
   if (!hit) {
     return { status: "ok", cleared: false, message: "該生尚無雲端登入紀錄" };
   }
+  deleteMatchingRowsReverse_(auth.targetSs.getSheetByName("StudentAccess"), function (row) { return String(row[0]) === studentKey; });
   lbSh.getRange(hit.rowNum, 9).setNumberFormat("@").setValue("");
   return { status: "ok", cleared: true, studentKey: studentKey };
 }
@@ -935,7 +1021,8 @@ function unlockStudentAvatar_(req) {
   }
   var avatarObj = safeJsonParse_(String(hit.row[9] || ""), null);
   if (!avatarObj || typeof avatarObj !== "object") avatarObj = {};
-  avatarObj.presetLocked = false;
+  avatarObj.reselectAllowed = true;
+  avatarObj.syncVersion = Math.max(Date.now(), (Number(avatarObj.syncVersion) || 0) + 1);
   lbSh.getRange(hit.rowNum, 10).setValue(JSON.stringify(avatarObj));
   return { status: "ok", unlocked: true, studentKey: studentKey, avatar: avatarObj };
 }
@@ -964,12 +1051,14 @@ function deleteStudentData_(req) {
   var seatNum = Number(seatRaw);
   var grade = parseGrade_(req.grade, className);
   var studentKey = String(req.studentKey || (grade + "_" + className + "_" + seatRaw)).trim();
-  if (!studentKey && (!className || !seatRaw)) {
+  if (!/^[789]\d{2}$/.test(className) || !Number.isInteger(seatNum) || seatNum < 1 || seatNum > 60 || studentKey !== grade + "_" + className + "_" + seatNum) {
     return { status: "error", message: "缺少學生識別鍵" };
   }
 
   var ss = auth.targetSs;
   var masterSs = masterSs_();
+  deleteMatchingRowsReverse_(ss.getSheetByName("WrongAttempts"), function (row) { return String(row[0]) === studentKey; });
+  deleteMatchingRowsReverse_(ss.getSheetByName("StudentAccess"), function (row) { return String(row[0]) === studentKey; });
   var hasClsSeat = Boolean(className && seatNum >= 1 && seatNum <= 60 && seatNum % 1 === 0);
 
   // 1. 刪除教師獨立試算表 Leaderboard 中的學生列
@@ -1006,6 +1095,9 @@ function deleteStudentData_(req) {
     });
   }
 
+  if (hasClsSeat) deleteMatchingRowsReverse_(ss.getSheetByName("QuizHistory"), function (r) {
+    return String(r[0]) === className && Number(r[1]) === seatNum;
+  });
   // 5. 刪除「紀錄(全部)」與「班級XXX」分頁內的歷史作答明細
   var logRemoved = 0;
   var classLogRemoved = 0;
@@ -1117,6 +1209,7 @@ function defaultConfigObj_() {
     targetIsland: "",
     taskLinkTitle: "",
     taskLinkUrl: "",
+    artTheme: "classic",
     unlockCitadel: "false"
   };
 }
@@ -1129,6 +1222,7 @@ function getConfigData_(ss) {
   for (var i = 1; i < rows.length; i++) {
     var k = String(rows[i][0] || "").trim();
     var v = String(rows[i][1] || "").trim();
+    if (k === "artTheme" && v === "dream") cfg.artTheme = v;
     if (k === "announcement" || k === "targetIsland" || k === "taskLinkTitle" || k === "taskLinkUrl" || k === "unlockCitadel") {
       cfg[k] = v;
     }
@@ -1150,6 +1244,7 @@ function saveConfig_(req) {
     targetIsland: String(incoming.targetIsland !== undefined ? incoming.targetIsland : prevCfg.targetIsland || "").trim(),
     taskLinkTitle: String(incoming.taskLinkTitle !== undefined ? incoming.taskLinkTitle : prevCfg.taskLinkTitle || "").trim(),
     taskLinkUrl: String(incoming.taskLinkUrl !== undefined ? incoming.taskLinkUrl : prevCfg.taskLinkUrl || "").trim(),
+    artTheme: incoming.artTheme === "dream" || incoming.artTheme === "classic" ? incoming.artTheme : prevCfg.artTheme,
     unlockCitadel: unlockFlag
   };
 
@@ -1162,6 +1257,7 @@ function saveConfig_(req) {
     ["targetIsland", nextCfg.targetIsland],
     ["taskLinkTitle", nextCfg.taskLinkTitle],
     ["taskLinkUrl", nextCfg.taskLinkUrl],
+    ["artTheme", nextCfg.artTheme],
     ["unlockCitadel", nextCfg.unlockCitadel]
   ];
   sh.getRange(2, 1, rows.length, 2).setValues(rows);
@@ -1293,7 +1389,7 @@ function getGlobalLeaderboardData_(masterSs) {
       globalKey: globalKey,
       studentKey: studentKey,
       teacherId: String(r[1] || "").trim(),
-      schoolName: String(r[2] || "").trim(),
+      schoolName: "教師代碼 " + String(r[1] || "").trim(),
       grade: g,
       className: cls,
       seat: String(r[5] || "").trim(),
@@ -1335,7 +1431,8 @@ function recordLeaderboardAndWrongLogs_(req) {
 
   var lbSh = leaderboardSheetOn_(ss);
   var hit = findLeaderboardRowByKey_(lbSh, studentKey);
-  if (avatarObj) mergeTeacherWallet_(avatarObj, hit ? safeJsonParse_(String(hit.row[9] || ""), null) : null);
+  if (avatarObj) avatarObj = acceptAvatar_(avatarObj, hit ? safeJsonParse_(String(hit.row[9] || ""), null) : null);
+  quizHistory_(ss, className, seat, req.quizEvents);
   var incomingAvatar = avatarObj ? JSON.stringify(avatarObj) : "";
   var finalScore = totalScore;
   var finalCrowns = crownCount;
@@ -1386,7 +1483,10 @@ function recordLeaderboardAndWrongLogs_(req) {
   });
 
   // 記錄錯題索引鍵
-  if (req.wrongQuestions && req.wrongQuestions.length > 0) {
+  var attemptId = String(req.quizAttemptId || "");
+  var attempts = sheetOn_(ss, "WrongAttempts", ["學生識別鍵", "作答編號"]);
+  var alreadyRecorded = attemptId && attempts.getDataRange().getValues().some(function (r) { return String(r[0]) === studentKey && String(r[1]) === attemptId; });
+  if (!alreadyRecorded && req.wrongQuestions && req.wrongQuestions.length > 0) {
     var wlSh = sheetOn_(ss, SHEET_WRONGLOGS, WRONGLOGS_HEADER);
     var unitId = String(req.unitId || "").trim();
     var diff = String(req.difficulty || "").trim();
@@ -1398,6 +1498,7 @@ function recordLeaderboardAndWrongLogs_(req) {
     }
     if (toAppend.length > 0) {
       wlSh.getRange(wlSh.getLastRow() + 1, 1, toAppend.length, WRONGLOGS_HEADER.length).setValues(toAppend);
+      if (attemptId) attempts.appendRow([studentKey, attemptId]);
     }
   }
 
