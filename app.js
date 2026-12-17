@@ -250,6 +250,16 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
     }
   }
 
+  const animationTopics = {
+    sys: [["cpu", "CPU 指令的一趟旅程"], ["network", "跟著封包去旅行"]],
+    data: [["binary", "八盞燈的二進位"]],
+    algo: [["sorting", "看見氣泡排序"]],
+    code: [["code", "逐行追蹤程式"]]
+  };
+  function animationLinks(id) {
+    const topics = animationTopics[id];
+    return topics ? `<section class="group"><h3>互動動畫教室</h3><p>先預測，再播放或逐步觀察，最後試著解釋發生了什麼。</p><div class="anim-controls">${topics.map(([key,label]) => `<button type="button" class="btn-unit" data-animation="${key}">▶ ${label}</button>`).join("")}</div></section>` : "";
+  }
   /* ---------- drawer ---------- */
   const TAB_LABEL = {
     標準: "課綱對應",
@@ -376,7 +386,7 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
       const detailById = Object.fromEntries((comp.unitDetails || []).map(u => [u.unitId, u]));
       const seq = i.sequence.map((s, idx) => ({ ...s, key: `${i.id}-${idx + 1}` }))
         .sort((a, b) => a.grade * 10 + a.term - (b.grade * 10 + b.term));
-      return (dream ? `<div class="voy-section"><h3>單元航線</h3><span>${seq.length} 個單元${state.grade ? ` · 已標示${gradeName[state.grade]}` : ""}</span></div>` : `<p style="color:var(--muted);margin-top:0">共 ${seq.length} 個單元（${comp.totalStages} 個難度關卡）、建議 ${hours(i)} 節 · 測驗完成度 <b>${comp.percentage}%</b>（${comp.passedStages} / ${comp.totalStages} 關）${state.grade ? ` · 已標示 ${gradeName[state.grade]}` : ""}。</p>`) +
+      return animationLinks(i.id) + (dream ? `<div class="voy-section"><h3>單元航線</h3><span>${seq.length} 個單元${state.grade ? ` · 已標示${gradeName[state.grade]}` : ""}</span></div>` : `<p style="color:var(--muted);margin-top:0">共 ${seq.length} 個單元（${comp.totalStages} 個難度關卡）、建議 ${hours(i)} 節 · 測驗完成度 <b>${comp.percentage}%</b>（${comp.passedStages} / ${comp.totalStages} 關）${state.grade ? ` · 已標示 ${gradeName[state.grade]}` : ""}。</p>`) +
         seq.map((s, k) => {
           const uc = (window.CONTENT && window.CONTENT[s.key]) || {};
           const hasLesson = !!uc.lesson;
@@ -645,6 +655,14 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
   }
 
   $("#tabBody").addEventListener("click", (e) => {
+    const animationButton = e.target.closest("[data-animation]");
+    if (animationButton) {
+      animationButton.disabled = true;
+      import("./js/animationLessons.js").then(module => module.openAnimationLesson(animationButton.dataset.animation, animationButton))
+        .catch(() => { animationButton.textContent = "載入失敗，請點擊重試"; })
+        .finally(() => { animationButton.disabled = false; });
+      return;
+    }
     const uBtn = e.target.closest("[data-unit]");
     if (uBtn) { state.unit = uBtn.dataset.unit; state.usub = "learn"; renderTab(); return; }
     if (e.target.closest("[data-uback]")) {
