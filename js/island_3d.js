@@ -18066,6 +18066,7 @@ export function initIslandMap() {
   renderSceneFrame({ ecoMode: false });
   requestAnimationFrame(() => {
     stage.classList.add("is-ready");
+    document.dispatchEvent(new CustomEvent("ii:map-ready"));
     resumeSceneLoop();
   });
 }

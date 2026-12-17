@@ -1,0 +1,34 @@
+.animation-lesson { box-sizing:border-box; width:min(900px,96vw); max-width:100vw; max-height:94dvh; color:#e6f4fc; background:linear-gradient(140deg,#163e56,#10283f); border:1px solid #78c5cd; border-radius:22px; padding:24px; box-shadow:0 20px 80px #0009; font-family:inherit; overflow:auto; }
+.animation-lesson::backdrop {background:#061a2be6;}
+.animation-lesson:fullscreen,.animation-lesson.anim-expanded {width:100vw;height:100dvh;max-height:100dvh;border-radius:0;}
+.animation-lesson.anim-expanded {position:fixed;inset:0;margin:0;}
+.animation-lesson h2 {font-size:clamp(1.4rem,4vw,2rem);margin:8px 0;}
+.anim-kicker {color:#afe2d7;letter-spacing:.12em;}
+.anim-controls {display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0;}
+.animation-lesson button,.animation-lesson select,.animation-lesson input {font:inherit;border-radius:10px;border:1px solid #6191a7;padding:10px;background:#173f56;color:#eefaff;min-height:44px;}
+.animation-lesson button {cursor:pointer;}
+.animation-lesson button:focus-visible {outline:3px solid #ffd77d;outline-offset:3px;}
+.animation-lesson button:disabled {opacity:.4;cursor:default;}
+.anim-prompt {padding:12px;border-left:4px solid #ffd77d;background:#ffffff09;}
+.anim-stage {padding:20px;background:#071f33;border-radius:16px;margin:16px 0;min-height:230px;}
+.anim-nodes {display:grid;grid-template-columns:repeat(4,1fr);gap:12px;}
+.anim-nodes>div {border:2px solid #376078;border-radius:12px;padding:14px;display:grid;gap:12px;text-align:center;transition:background .3s,border-color .3s;}
+.anim-nodes span {font-size:1.4rem;}
+.anim-stage .on,.anim-bits [aria-pressed="true"] {background:#22675d;border-color:#9cf0d0;color:#fff;}
+.anim-result {font-size:clamp(1.1rem,3vw,1.6rem);padding:16px 0;font-weight:bold;overflow-wrap:anywhere;}
+.anim-status {min-height:1.8em;color:#ffdd98;}
+.anim-note {font-size:.9rem;color:#b4cadb;}
+.anim-input label {display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
+.anim-input input {max-width:100%;box-sizing:border-box;}
+.anim-bars {height:205px;display:flex;align-items:flex-end;justify-content:space-around;gap:8px;}
+.anim-bars>div {flex:1;background:#447c9e;border:2px solid transparent;border-radius:9px 9px 0 0;display:grid;align-items:end;text-align:center;transition:height .35s,background .35s;}
+.anim-bars b {padding:8px;}
+.anim-bits {display:grid;grid-template-columns:repeat(8,1fr);gap:6px;}
+.anim-bits button {padding:10px 2px;display:grid;gap:12px;transition:background .2s;}
+.anim-bits b {font-size:1.8rem;}
+.anim-code {padding-left:36px;font-size:clamp(.85rem,2.8vw,1.4rem);}
+.anim-code li {padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:8px;}
+@media(max-width:520px){.animation-lesson{padding:16px;}.anim-stage{padding:12px}.anim-nodes{grid-template-columns:repeat(2,1fr)}.anim-nodes>div{padding:10px}.anim-bits{gap:3px}.anim-bits small{font-size:.7rem}}
+@media(prefers-reduced-motion:reduce){.anim-stage *{transition:none!important}}
+@keyframes anim-focus { from { box-shadow:0 0 0 6px #9cf0d060; } to { box-shadow:0 0 0 0 #9cf0d000; } }
+@media(prefers-reduced-motion:no-preference){.anim-nodes .on,.anim-code .on{animation:anim-focus .55s ease-out;}}

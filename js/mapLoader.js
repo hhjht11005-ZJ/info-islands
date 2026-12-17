@@ -17,7 +17,7 @@ function prepareLibraries() {
     loadScript("build/three.min.js"),
     loadScript("examples/js/controls/OrbitControls.js")
   ]).then(() => import("./island_3d.js")).catch(error => {
-    console.warn("3D 資源載入失敗，保留平面地圖。", error);
+    console.warn("3D 資源載入失敗，提供島嶼快捷入口。", error);
     return null;
   });
 }
@@ -25,23 +25,50 @@ function prepareLibraries() {
 export function loadIslandMap() {
   return scene ??= (async () => {
     const map = await prepareLibraries();
-    if (!map) return;
+    if (!map) { showMapUnavailable(); return; }
     const wrap = document.querySelector("#viewMap .map-wrap");
     try {
       map.initIslandMap();
-      if (window.__island3D) wrap.classList.remove("fallback-2d");
+      if (!window.__island3D) showMapUnavailable();
     } catch (error) {
-      console.warn("3D 地圖暫時無法使用，已切換平面地圖。", error);
+      console.warn("3D 地圖暫時無法使用，提供島嶼快捷入口。", error);
       document.getElementById("island3dStyles")?.remove();
       document.getElementById("island3dStage")?.remove();
+      showMapUnavailable();
     }
   })();
 }
 
+function showMapUnavailable() {
+  const loading = document.getElementById("mapLoading");
+  if (!loading) return;
+  loading.hidden = false;
+  document.querySelector("#viewMap .map-wrap")?.classList.remove("fallback-2d");
+  document.querySelector("#viewMap .map-wrap")?.setAttribute("aria-busy", "false");
+  const card = loading.querySelector(".map-loading-card");
+  card.querySelector("h2").textContent = "選擇島嶼，繼續探索";
+  card.querySelector("p").textContent = "立體地圖暫時無法載入，你仍可直接開啟課程。";
+  card.querySelector(".map-loading-wave")?.remove();
+  const links = document.createElement("div");
+  links.className = "map-loading-links";
+  for (const island of window.ISLANDS || []) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = island.name;
+    button.onclick = () => window.openIsland(island.id);
+    links.append(button);
+  }
+  card.append(links);
+}
+
 export function initMapLoading() {
+  document.addEventListener("ii:map-ready", () => {
+    document.getElementById("mapLoading").hidden = true;
+    document.querySelector("#viewMap .map-wrap").setAttribute("aria-busy", "false");
+  }, { once: true });
   document.getElementById("loginForm").addEventListener("input", prepareLibraries, { once: true });
   document.addEventListener("ii:login", () => {
-    // 先讓登入畫面收起、平面地圖可操作，再建置立體場景。
+    // 先讓登入畫面收起、新版載入畫面顯示，再建置立體場景。
     requestAnimationFrame(() => requestAnimationFrame(loadIslandMap));
   }, { once: true });
   // 重新整理時，已登入的學生或正在示範地圖的教師都不會再送出登入表單。
