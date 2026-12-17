@@ -251,8 +251,14 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
   }
 
   /* ---------- drawer ---------- */
-  const TABS = ["順序", "延伸", "目標", "架構", "評量", "標準"];
-  const TAB_LABEL = { 標準: "課綱對應", 架構: "課程架構", 順序: "課程內容", 目標: "課程目標", 評量: "評量方式", 延伸: "延伸探索" };
+  const TAB_LABEL = {
+    標準: "課綱對應",
+    目標: "課程目標",
+    架構: "課程架構",
+    順序: "課程內容",
+    評量: "評量方式",
+    延伸: "延伸探索"
+  };
   const drawer = $("#drawer"), backdrop = $("#backdrop");
   if (drawer) {
     drawer.setAttribute("data-scrollable", "true");
@@ -318,8 +324,8 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
 
       <div class="d-completion" id="drawerCompletion"></div></div>`;
     const tabs = $("#tabs"); tabs.innerHTML = "";
-    TABS.forEach(t => {
-      const b = document.createElement("button"); b.className = "tab"; b.dataset.t = t; b.textContent = TAB_LABEL[t];
+    Object.entries(TAB_LABEL).forEach(([t, label]) => {
+      const b = document.createElement("button"); b.className = "tab"; b.dataset.t = t; b.textContent = label;
       b.setAttribute("role", "tab");
       b.onclick = () => { state.tab = t; state.unit = null; renderTab(); }; tabs.appendChild(b);
     });
