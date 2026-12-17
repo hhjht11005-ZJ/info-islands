@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test": "node tests/student-records.cjs && node tests/avatar-sync.cjs && node tests/account-security.cjs && node tests/login-performance.cjs && node tests/animation-lessons.cjs && node tools/validate-content.js all",
+    "test": "node tests/student-records.cjs && node tests/avatar-sync.cjs && node tests/account-security.cjs && node tests/login-performance.cjs && node tests/animation-lessons.cjs && node tests/island-games.cjs && node tools/validate-content.js all",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview"
