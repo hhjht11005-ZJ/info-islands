@@ -7316,3 +7316,17 @@ body.has-teacher-cockpit-dock .cloud-task-card { bottom: 76px; }
 @media print {
   .course-expand { display: none; }
 }
+
+/* 新版地圖完成第一幀前使用專屬載入畫面。 */
+.map-loading {position:fixed;inset:0;z-index:2;display:grid;place-items:center;padding:100px 20px 70px;background:radial-gradient(ellipse at 50% 40%,#245b72,#0e2a46 75%);pointer-events:auto;box-sizing:border-box;color:#eaf8ff;}
+.map-loading[hidden] {display:none;}
+.map-loading-card {width:min(520px,100%);text-align:center;border:1px solid #8ad4d247;border-radius:24px;padding:24px;background:#163e56;box-sizing:border-box;max-height:100%;overflow:auto;}
+.map-loading-island {font-size:4rem;}
+.map-loading h2 {font-size:1.6rem;margin:16px 0 10px;}
+.map-loading p {color:#c8e1eb;line-height:1.7;}
+.map-loading-wave {display:block;height:4px;width:100px;margin:24px auto 0;border-radius:6px;background:#afe2d7;animation:map-wave 1.5s ease-in-out infinite;}
+.map-loading-links {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.map-loading-links button {font:inherit;padding:12px 6px;min-height:44px;border:1px solid #81b5be;background:#214d65;color:#eefaff;border-radius:12px;cursor:pointer;}
+.map-loading-links button:focus-visible {outline:3px solid #ffdd98;}
+@keyframes map-wave {50%{opacity:.35;transform:scaleX(.5)}}
+@media(prefers-reduced-motion:reduce){.map-loading-wave{animation:none;}}

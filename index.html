@@ -63,7 +63,15 @@
 
   <main>
     <section id="viewMap" class="view active">
-      <div class="map-wrap fallback-2d">
+      <div class="map-wrap" aria-busy="true">
+        <div id="mapLoading" class="map-loading" role="status">
+          <div class="map-loading-card">
+            <span class="map-loading-island" aria-hidden="true">🏝️</span>
+            <h2>準備啟航</h2>
+            <p>正在準備你的島嶼世界…</p>
+            <span class="map-loading-wave" aria-hidden="true"></span>
+          </div>
+        </div>
         <svg id="map" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid meet" role="img" aria-label="資訊課程島嶼地圖"></svg>
         <label class="route-toggle"><input type="checkbox" id="routeToggle" checked /> 顯示建議航線</label>
       </div>
