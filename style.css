@@ -7238,20 +7238,6 @@ body.has-teacher-cockpit-dock .cloud-task-card { bottom: 76px; }
 #qForm .q-jumps button { min-width: 44px; min-height: 44px; position: relative; }
 #qForm .q-jumps button.answered::after { content: "✓"; margin-left: 4px; }
 
-#themeReload:not([hidden]) {
-  position: fixed;
-  bottom: calc(12px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 10020;
-  background: #183956;
-  color: white;
-  padding: 12px 18px;
-  border-radius: 24px;
-  box-shadow: 0 3px 16px #00152755;
-  white-space: nowrap;
-}
-body:has(.modal-wrap.show, #tcCockpit.show, #tcAuthModal.show) #themeReload { display: none; }
 /* Keep a sync conflict visible without interrupting an active quiz. */
 .avatar-sync-notice:not([hidden]) {
   position: fixed;

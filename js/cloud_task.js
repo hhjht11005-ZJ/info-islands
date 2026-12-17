@@ -26,7 +26,6 @@
     targetIsland: "",
     taskLinkTitle: "",
     taskLinkUrl: "",
-    artTheme: "classic",
     unlockCitadel: false
   };
   let isCollapsed = false;
@@ -69,7 +68,6 @@
       targetIsland: String(src.targetIsland || "").trim(),
       taskLinkTitle: String(src.taskLinkTitle || "").trim(),
       taskLinkUrl: String(src.taskLinkUrl || "").trim(),
-      artTheme: src.artTheme === "dream" ? "dream" : "classic",
       unlockCitadel
     };
   }

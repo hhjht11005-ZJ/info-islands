@@ -567,7 +567,6 @@ import QRCode from "qrcode";
     const rawUnlock = src.unlockCitadel;
     const unlockCitadel = rawUnlock === true || String(rawUnlock || "").trim().toLowerCase() === "true" || String(rawUnlock || "").trim() === "1";
     return {
-      artTheme: src.artTheme === "dream" ? "dream" : "classic",
       announcement: String(src.announcement || ""),
       targetIsland: String(src.targetIsland || ""),
       taskLinkTitle: String(src.taskLinkTitle || ""),
@@ -703,7 +702,7 @@ import QRCode from "qrcode";
         <button type="button" class="tc-tab" data-tab="completion" role="tab" aria-selected="false">📊 個別完成度</button>
         <button type="button" class="tc-tab" data-tab="roster" role="tab" aria-selected="false">📋 班級名冊管理</button>
         <button type="button" class="tc-tab" data-tab="wrong" role="tab" aria-selected="false">🎯 班級高頻錯題診斷 Top 3 ＋ 一鍵投影講解</button>
-        <button type="button" class="tc-tab" data-tab="dispatch" role="tab" aria-selected="false">📢 任務與外觀</button>
+        <button type="button" class="tc-tab" data-tab="dispatch" role="tab" aria-selected="false">📢 公告與任務</button>
       </nav>
 
       <div class="tc-global-status" id="tcGlobalStatus" role="status" aria-live="polite" hidden></div>
@@ -1762,45 +1761,6 @@ import QRCode from "qrcode";
     }
   }
 
-  async function publishTheme(form) {
-    const session = getTeacherSession();
-    const status = form.querySelector("[role=status]");
-    if (!session?.sessionToken || !session.teacherId) {
-      status.textContent = "請重新登入教師帳號後再發布。";
-      return;
-    }
-    const select = form.querySelector("select");
-    const button = form.querySelector("button");
-    if (button.disabled) return;
-    const artTheme = select.value;
-    button.disabled = select.disabled = true;
-    status.textContent = "正在儲存外觀…";
-    try {
-      // 只更新外觀，保留雲端公告、任務與解鎖狀態。
-      const res = await saveCloudConfig({ artTheme }, session);
-      if (getTeacherSession()?.sessionToken !== session.sessionToken) return;
-      if (res?.status !== "ok" || res.config?.artTheme !== artTheme) {
-        status.textContent = res?.status === "unauthorized"
-          ? "驗證已逾時，請重新登入。"
-          : "未能確認外觀已儲存，請檢查 GAS 是否已更新。";
-        return;
-      }
-      state.data.config = createDraftFromConfig(res.config);
-      if (session.teacherId === window.Store.getTeacherId()) {
-        window.Store.saveCachedConfig(session.teacherId, res.config);
-        window.CloudConfig.set(res.config);
-        document.dispatchEvent(new CustomEvent("ii:theme-saved", {
-          detail: { teacherId: session.teacherId, artTheme }
-        }));
-      }
-      status.textContent = "已發布。學生下次載入地圖時套用，進行中的測驗不受影響。";
-    } catch {
-      status.textContent = "無法確認儲存結果，請重新整理教師資料後確認。";
-    } finally {
-      button.disabled = select.disabled = false;
-    }
-  }
-
   function renderDispatchTab(body) {
     if (!state.dispatchDraft) {
       const fallbackCfg = state.data.config
@@ -1812,22 +1772,6 @@ import QRCode from "qrcode";
     const islands = Array.isArray(window.ISLANDS) ? window.ISLANDS : [];
 
     body.innerHTML = `
-      <section class="tc-panel tc-dispatch-panel">
-        <div class="tc-panel-head"><h3>🎨 系統外觀</h3></div>
-        <form id="tcThemeForm" class="tc-dispatch-form">
-          <label class="tc-df-field">
-            <span>我的學生使用的地圖與介面</span>
-            <select id="tcArtTheme" name="artTheme">
-              <option value="classic">經典版（原版美術）</option>
-              <option value="dream"${state.data.config?.artTheme === "dream" ? " selected" : ""}>夢幻版（新版美術）</option>
-            </select>
-          </label>
-          <div class="tc-df-actions">
-            <button type="submit" class="btn-primary tc-df-save-btn">發布外觀</button>
-          </div>
-          <p role="status" class="tc-df-status">重新載入網頁後生效。保留成績、角色、裝備與獎勵。</p>
-        </form>
-      </section>
       <section class="tc-panel tc-dispatch-panel">
         <div class="tc-panel-head">
           <h3>📢 雲端動態公告與任務派發設定</h3>
@@ -3368,7 +3312,6 @@ import QRCode from "qrcode";
       window.CloudConfig.setLocalCitadelOverride(nextFlag);
     }
     const baseCfg = {
-      artTheme: state.data.config?.artTheme ?? cloudCur.artTheme,
       announcement: String((state.data.config && state.data.config.announcement) ?? cloudCur.announcement ?? ""),
       targetIsland: String((state.data.config && state.data.config.targetIsland) ?? cloudCur.targetIsland ?? ""),
       taskLinkTitle: String((state.data.config && state.data.config.taskLinkTitle) ?? cloudCur.taskLinkTitle ?? ""),
@@ -4049,11 +3992,6 @@ import QRCode from "qrcode";
   });
 
   cockpitWrap.addEventListener("submit", (e) => {
-    if (e.target?.id === "tcThemeForm") {
-      e.preventDefault();
-      void publishTheme(e.target);
-      return;
-    }
     if (e.target && e.target.id === "tcDispatchForm") {
       e.preventDefault();
       handleDispatchPublish();

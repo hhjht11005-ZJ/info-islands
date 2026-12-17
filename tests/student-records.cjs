@@ -57,28 +57,30 @@ async function run() {
    const sim = system();
    const readConfig = id => sim.gas.getConfigData_(sim.teacherSs(id));
    const save = config => sim.post({ action: "save_config", teacherId: "A", config });
-   assert.equal(readConfig("A").artTheme, "classic");
+   // Existing Config sheets and older clients may still carry a retired appearance setting.
+   sim.teacherSs("A").getSheetByName("Config").appendRow(["artTheme", "classic"]);
+   assert.ok(!("artTheme" in readConfig("A")));
    const p = sim.load("?t=A");
    await p.login();
    p.A.lockPreset();
    await p.quiz("sys-1", "easy", 3);
    const before = p.state();
    save({ announcement: "test", unlockCitadel: "true" });
-   assert.equal(save({ artTheme: "dream" }).config.artTheme, "dream");
+   assert.ok(!("artTheme" in save({ artTheme: "classic" }).config));
    assert.equal(readConfig("A").announcement, "test");
    assert.equal(readConfig("A").unlockCitadel, "true");
-   assert.equal(readConfig("B").artTheme, "classic");
+   assert.equal(readConfig("B").announcement, "");
+   assert.equal(readConfig("B").unlockCitadel, "false");
    save({ announcement: "" });
-   save({ artTheme: "unknown" });
-   assert.equal(readConfig("A").artTheme, "dream");
-   assert.equal(save({ artTheme: "classic" }).config.artTheme, "classic");
+   assert.equal(readConfig("A").announcement, "");
+   assert.equal(readConfig("A").unlockCitadel, "true");
    p.S.logout();
    await p.login();
    assert.deepEqual(p.state(), before);
    sim.gas.authenticateTeacher_ = () => ({ ok: false });
-   assert.equal(save({ artTheme: "dream" }).status, "unauthorized");
-   assert.equal(readConfig("A").artTheme, "classic");
-   console.log("PASS teacher theme isolation, config preservation and student progress");
+   assert.equal(save({ unlockCitadel: "false" }).status, "unauthorized");
+   assert.equal(readConfig("A").unlockCitadel, "true");
+   console.log("PASS retired theme ignored, teacher config isolation and student progress");
  }
 
  const sim=system(), p=sim.load(); await p.login(); p.A.lockPreset();

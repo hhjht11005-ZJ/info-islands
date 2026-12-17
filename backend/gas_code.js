@@ -1231,7 +1231,6 @@ function defaultConfigObj_() {
     targetIsland: "",
     taskLinkTitle: "",
     taskLinkUrl: "",
-    artTheme: "classic",
     unlockCitadel: "false"
   };
 }
@@ -1244,7 +1243,6 @@ function getConfigData_(ss) {
   for (var i = 1; i < rows.length; i++) {
     var k = String(rows[i][0] || "").trim();
     var v = String(rows[i][1] || "").trim();
-    if (k === "artTheme" && v === "dream") cfg.artTheme = v;
     if (k === "announcement" || k === "targetIsland" || k === "taskLinkTitle" || k === "taskLinkUrl" || k === "unlockCitadel") {
       cfg[k] = v;
     }
@@ -1266,7 +1264,6 @@ function saveConfig_(req) {
     targetIsland: String(incoming.targetIsland !== undefined ? incoming.targetIsland : prevCfg.targetIsland || "").trim(),
     taskLinkTitle: String(incoming.taskLinkTitle !== undefined ? incoming.taskLinkTitle : prevCfg.taskLinkTitle || "").trim(),
     taskLinkUrl: String(incoming.taskLinkUrl !== undefined ? incoming.taskLinkUrl : prevCfg.taskLinkUrl || "").trim(),
-    artTheme: incoming.artTheme === "dream" || incoming.artTheme === "classic" ? incoming.artTheme : prevCfg.artTheme,
     unlockCitadel: unlockFlag
   };
 
@@ -1279,7 +1276,6 @@ function saveConfig_(req) {
     ["targetIsland", nextCfg.targetIsland],
     ["taskLinkTitle", nextCfg.taskLinkTitle],
     ["taskLinkUrl", nextCfg.taskLinkUrl],
-    ["artTheme", nextCfg.artTheme],
     ["unlockCitadel", nextCfg.unlockCitadel]
   ];
   sh.getRange(2, 1, rows.length, 2).setValues(rows);
