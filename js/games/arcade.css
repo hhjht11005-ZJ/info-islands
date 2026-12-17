@@ -1,0 +1,33 @@
+.arcade {color:#effaff;background:#0e2a46;border:1px solid #75b4c9;border-radius:24px;padding:0;width:min(94vw,660px);max-height:94dvh;max-width:96vw;box-shadow:0 24px 90px #031526aa;overscroll-behavior:contain;line-height:1.5}
+.arcade::backdrop {background:#03182bcd}
+.arcade header,.arcade footer,.arcade .row {display:flex;align-items:center;gap:9px}
+.arcade header {padding:14px 20px;background:radial-gradient(ellipse at 20% 0,#5096af,#245372 75%);border-bottom:3px solid #99dfed}
+.arcade .voy-isle {width:24%}
+.arcade h2,.arcade h3,.arcade p {margin:0}
+.arcade small {color:#ffdc91;font-weight:bold;font-size:1rem}
+.arcade h2 {font-size:clamp(1.1rem,4vw,1.65rem)}
+.arcade header button,.arcade footer .gold {margin-left:auto}
+.arcade section {padding:clamp(12px,3vw,24px)}
+.arcade h3 {font-size:1.1rem}
+.arcade .playfield {padding:15px;margin:14px 0;background:#193e5d;border:1px solid #acdfff42;border-radius:16px;display:grid;gap:12px;min-width:0}
+.arcade button {border:1px solid #90c7d976;border-radius:12px;background:#245372;color:inherit;font:inherit;font-weight:700;min-height:44px;padding:8px 12px;box-shadow:inset 0 1px #fff1,0 3px #051a2a59;cursor:pointer;touch-action:manipulation}
+.arcade button:focus-visible {outline:3px solid #ffdc91;outline-offset:2px}
+.arcade button:enabled:hover {border-color:white}
+.arcade button:active {transform:translateY(2px)}
+.arcade button:disabled {opacity:.55;cursor:default}
+.arcade button[aria-pressed=true],.arcade .lit {color:#053b48;background:#99dfed}
+.arcade .gold {background:linear-gradient(#ffe4a2,#f3c46c);color:#382403}
+.arcade [role=status] {min-height:3.4em;color:#ffdc91}
+.arcade .won {color:#93f5d7}
+.arcade .row {flex-wrap:wrap}
+.arcade .row button {flex:auto}
+.arcade .tiles {display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:5px}
+.arcade .tiles>* {padding:2px;display:grid;place-items:center;border-radius:8px;min-height:40px;background-color:#102b43}
+.arcade .tiles button[aria-pressed=true] {background:#99dfed}
+.arcade .matrix {width:min(100%,300px);margin:auto}
+.arcade .matrix>* {font-weight:bold;font-size:1.25rem}
+.arcade .tiles .lit {background:#ffe3a0}
+.arcade .tiles .rock {background:repeating-linear-gradient(45deg,#51718c,#51718c 5px,#365470 5px,#365470 10px)}
+.arcade .tiles .bot {background:#97e4da;color:#073551}
+.arcade output {display:block;background:#092b41;color:#ffe3a0;padding:10px;border-radius:9px;overflow-wrap:anywhere;text-align:center;font-weight:bold}
+@media(max-width:480px){.arcade header{padding:10px}.arcade button{padding:7px}.arcade .playfield{padding:10px}.arcade .tiles{gap:4px}.arcade footer{gap:6px}}

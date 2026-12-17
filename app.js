@@ -250,6 +250,10 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
     }
   }
 
+  const gameNames = {
+    sys: "小小組機師", citizen: "消息查核站", create: "像素旗幟工坊", code: "機器人採星",
+    algo: "尋寶二分法", data: "燈塔電報", ai: "海鳥分類師"
+  };
   const animationTopics = {
     sys: [["cpu", "CPU 指令的一趟旅程"], ["network", "跟著封包去旅行"]],
     data: [["binary", "八盞燈的二進位"]],
@@ -386,7 +390,7 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
       const detailById = Object.fromEntries((comp.unitDetails || []).map(u => [u.unitId, u]));
       const seq = i.sequence.map((s, idx) => ({ ...s, key: `${i.id}-${idx + 1}` }))
         .sort((a, b) => a.grade * 10 + a.term - (b.grade * 10 + b.term));
-      return animationLinks(i.id) + (dream ? `<div class="voy-section"><h3>單元航線</h3><span>${seq.length} 個單元${state.grade ? ` · 已標示${gradeName[state.grade]}` : ""}</span></div>` : `<p style="color:var(--muted);margin-top:0">共 ${seq.length} 個單元（${comp.totalStages} 個難度關卡）、建議 ${hours(i)} 節 · 測驗完成度 <b>${comp.percentage}%</b>（${comp.passedStages} / ${comp.totalStages} 關）${state.grade ? ` · 已標示 ${gradeName[state.grade]}` : ""}。</p>`) +
+      return `<button class="btn-primary" type="button" data-island-game="${i.id}" style="margin-bottom:14px">${mark("trophy")} 島嶼遊戲 · ${gameNames[i.id]}</button>` + animationLinks(i.id) + (dream ? `<div class="voy-section"><h3>單元航線</h3><span>${seq.length} 個單元${state.grade ? ` · 已標示${gradeName[state.grade]}` : ""}</span></div>` : `<p style="color:var(--muted);margin-top:0">共 ${seq.length} 個單元（${comp.totalStages} 個難度關卡）、建議 ${hours(i)} 節 · 測驗完成度 <b>${comp.percentage}%</b>（${comp.passedStages} / ${comp.totalStages} 關）${state.grade ? ` · 已標示 ${gradeName[state.grade]}` : ""}。</p>`) +
         seq.map((s, k) => {
           const uc = (window.CONTENT && window.CONTENT[s.key]) || {};
           const hasLesson = !!uc.lesson;
@@ -655,6 +659,18 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
   }
 
   $("#tabBody").addEventListener("click", (e) => {
+    const game = e.target.closest("[data-island-game]");
+    if (game) {
+      const id = game.dataset.islandGame;
+      game.disabled = true;
+      import("./js/games/arcade.js").then(({ play }) => {
+        if (game.isConnected && drawer.classList.contains("open")) play(id, gameNames[id], game);
+      }).catch(error => {
+        console.warn(error);
+        game.textContent = "遊戲載入失敗，點此重試";
+      }).finally(() => { game.disabled = false; });
+      return;
+    }
     const animationButton = e.target.closest("[data-animation]");
     if (animationButton) {
       animationButton.disabled = true;
