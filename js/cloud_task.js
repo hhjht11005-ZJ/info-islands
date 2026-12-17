@@ -109,9 +109,9 @@
   }
 
   async function fetchNow({ force = false } = {}) {
-    if (window.Store && typeof window.Store.fetchGasSnapshot === "function") {
+    if (window.Store && typeof window.Store.fetchGasBoot === "function") {
       try {
-        const json = await window.Store.fetchGasSnapshot(undefined, { force });
+        const json = await window.Store.fetchGasBoot(undefined, { force });
         if (json && json.status === "ok" && json.config) {
           setConfig(json.config);
         }
@@ -170,7 +170,7 @@
     isCitadelTempUnlocked: () => !!(currentConfig.unlockCitadel || getLocalCitadelOverride())
   };
 
-  // SWR：先秒讀 localStorage 快取公告，同時背景靜默拉取完整快照更新
+  // 先顯示本機快取公告，同時在背景更新教師目錄與公告。
   if (window.Store && typeof window.Store.getCachedConfig === "function") {
     const initialCached = window.Store.getCachedConfig();
     if (initialCached) setConfig(initialCached);

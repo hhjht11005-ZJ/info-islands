@@ -1,5 +1,6 @@
 /* 教師戰情室（Teacher Cockpit）：多校多師登入與註冊開通 + 學生入口 QR Code + 名冊管理 + 抓漏雷達 + 3D 舞台遙控 + 高頻錯題投影 */
 import QRCode from "qrcode";
+import { loadIslandMap } from "./mapLoader.js";
 
 (() => {
   const SESSION_KEY = "ii:teacher_cockpit_pwd";
@@ -908,7 +909,7 @@ import QRCode from "qrcode";
   async function fetchTeacherDashboard(password, explicitSession = null) {
     const sess = explicitSession || getTeacherSession();
     const pwd = String(password || (sess && sess.sessionToken) || "").trim();
-    const payload = { action: "teacher_dashboard", sessionToken: pwd };
+    const payload = { action: "teacher_dashboard", sessionToken: pwd, includeWrongLogs: state.activeTab === "wrong" };
     const tid = (explicitSession && explicitSession.teacherId) || (sess && sess.teacherId) || "";
     const acc = (explicitSession && explicitSession.account) || (sess && sess.account) || "";
     if (tid) payload.teacherId = tid;
@@ -919,6 +920,7 @@ import QRCode from "qrcode";
   async function teacherLoginApi(account, password) {
     return await postGasAction({
       action: "teacher_login",
+      includeWrongLogs: false,
       account: String(account ?? "").trim(),
       password: String(password ?? "").trim()
     }, 8000);
@@ -994,9 +996,9 @@ import QRCode from "qrcode";
       students: Array.isArray(json.students)
         ? json.students
         : (Array.isArray(prevData.students) ? prevData.students : []),
-      wrongLogs: Array.isArray(json.wrongLogs)
-        ? json.wrongLogs
-        : (Array.isArray(prevData.wrongLogs) ? prevData.wrongLogs : []),
+      wrongLogs: json.wrongLogsDeferred ? [] : (Array.isArray(json.wrongLogs) ? json.wrongLogs : prevData.wrongLogs),
+      wrongLogsDeferred: json.wrongLogsDeferred === true
+        || (!Array.isArray(json.wrongLogs) && !!prevData.wrongLogsDeferred),
       config: (json.config && typeof json.config === "object")
         ? json.config
         : (prevData.config || null)
@@ -1346,7 +1348,42 @@ import QRCode from "qrcode";
   }
 
   /* ---- 渲染分頁二：班級高頻錯題診斷 Top 3 ---- */
+  async function loadWrongLogs(data) {
+    const session = getTeacherSession();
+    if (data.loadingWrongLogs || !session) return;
+    data.loadingWrongLogs = true;
+    try {
+      const result = await postGasAction({
+        action: "teacher_dashboard", section: "wrongLogs",
+        teacherId: session.teacherId, sessionToken: session.sessionToken
+      });
+      // 教師登出、切換帳號或重新同步後，丟棄舊請求。
+      if (data !== state.data || getTeacherSession()?.sessionToken !== session.sessionToken) return;
+      if (result.status === "unauthorized") {
+        openAuthModal("教師驗證已逾時，請重新登入");
+        return;
+      }
+      if (result.status !== "ok" || !Array.isArray(result.wrongLogs)) throw new Error("無法取得錯題");
+      data.wrongLogs = result.wrongLogs;
+      data.wrongLogsDeferred = false;
+      if (!state.selectedClass) state.selectedClass = getAllClasses()[0] || "";
+      if (state.activeTab === "wrong") renderMainBody();
+    } catch {
+      if (state.data === data && state.activeTab === "wrong") {
+        cockpitWrap.querySelector("#tcMainBody").innerHTML =
+          '<div class="tc-empty">無法載入錯題，請點上方「同步」重試。</div>';
+      }
+    } finally {
+      data.loadingWrongLogs = false;
+    }
+  }
+
   function renderWrongTab(body) {
+    if (state.data.wrongLogsDeferred) {
+      body.innerHTML = '<div class="tc-empty" role="status">正在載入班級錯題…</div>';
+      void loadWrongLogs(state.data);
+      return;
+    }
     const cls = state.selectedClass;
     if (!cls) {
       state.wrongTop3Items = [];
@@ -1354,6 +1391,7 @@ import QRCode from "qrcode";
       return;
     }
     const buckets = new Map();
+    const questions = new Map();
     state.data.wrongLogs.forEach((w) => {
       if (String(w.className || w.cls || "").trim() !== cls) return;
       const rawQKey = String(w.questionKey || "").trim();
@@ -1361,7 +1399,9 @@ import QRCode from "qrcode";
       const rawDiff = String(w.difficulty || "").trim();
       if (!rawQKey && !rawUnitId) return;
 
-      const info = findQuestionForProjection(rawUnitId, rawDiff, rawQKey);
+      const lookup = JSON.stringify([rawUnitId, rawDiff, rawQKey]);
+      if (!questions.has(lookup)) questions.set(lookup, findQuestionForProjection(rawUnitId, rawDiff, rawQKey));
+      const info = questions.get(lookup);
       const bucketKey = info.question
         ? `resolved::${info.unitId}::${info.difficulty}::${info.question.id || info.questionIndex}`
         : `raw::${info.unitId}::${info.difficulty}::${rawQKey}`;
@@ -3359,9 +3399,9 @@ import QRCode from "qrcode";
 
   function minimizeFor3DStage(stageNum) {
     state.activeStage = stageNum;
-    if (typeof window.previewAllStage === "function") {
-      window.previewAllStage(stageNum);
-    }
+    void loadIslandMap().then(() => {
+      if (state.isMinimized && state.activeStage === stageNum) window.previewAllStage?.(stageNum);
+    });
     state.isMinimized = true;
     cockpitWrap.classList.remove("show");
     cockpitWrap.classList.add("pointer-events-none");
@@ -3392,6 +3432,7 @@ import QRCode from "qrcode";
     const sess = getTeacherSession();
     if (sess && sess.sessionToken) {
       hideStudentLoginModal();
+      void loadIslandMap();
     }
     notifyCockpitToggle();
     if (window.__island3D && typeof window.__island3D.resumeMainMapControls === "function") {

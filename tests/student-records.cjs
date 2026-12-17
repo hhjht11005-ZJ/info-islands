@@ -3,9 +3,12 @@ const read=f=>fs.readFileSync(f,'utf8');
 class Sheet{
  constructor(){this.rows=[[]];}
  getLastRow(){return this.rows.length}
- getRange(row,col,height=1,width=1){return {clearContent:()=>{for(let i=row-1;i<row-1+height;i++)this.rows[i].fill("",col-1,col-1+width)},setNumberFormat(){return this},setValue:(v)=>{this.rows[row-1]??=[];this.rows[row-1][col-1]=v},setValues:arr=>{for(const [i,rr] of arr.entries()){this.rows[row-1+i]??=[];for(const [j,v] of rr.entries())this.rows[row-1+i][col-1+j]=v}}}}
+ getRange(row,col,height=1,width=1){return {
+  getValues:()=>this.rows.slice(row-1,row-1+height).map(r=>structuredClone(r.slice(col-1,col-1+width))),
+  clearContent:()=>{for(let i=row-1;i<row-1+height;i++)this.rows[i].fill("",col-1,col-1+width)},setNumberFormat(){return this},setValue:(v)=>{this.rows[row-1]??=[];this.rows[row-1][col-1]=v},setValues:arr=>{for(const [i,rr] of arr.entries()){this.rows[row-1+i]??=[];for(const [j,v] of rr.entries())this.rows[row-1+i][col-1+j]=v}}}}
  getDataRange(){return {getValues:()=>structuredClone(this.rows)}}
  deleteRow(i){this.rows.splice(i-1,1)}
+ deleteRows(i,count){this.rows.splice(i-1,count)}
  appendRow(row){this.rows.push(row)}
 }
 let count=0;

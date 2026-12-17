@@ -346,7 +346,7 @@ body > main { padding: 0; pointer-events: none; }
 }
 #map { width: 100%; height: auto; display: none; }
 .route-toggle { display: none; position: absolute; top: 12px; left: 16px; font-size: .85rem; background: rgba(0,0,0,.35); padding: 4px 12px; border-radius: 999px; pointer-events: auto; }
-#viewMap .map-wrap.fallback-2d #map { display: block; }
+#viewMap .map-wrap.fallback-2d #map { display: block; pointer-events: auto; }
 #viewMap .map-wrap.fallback-2d .route-toggle { display: inline-flex; }
 #island3dStage {
   position: fixed;

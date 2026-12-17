@@ -1,3 +1,4 @@
+import "./oceanEnvironment.js";
 import { dream } from './theme.js';
 import { createNightSea } from "./nightSea.js";
 import { dressGuardian, restPose, prepareResident, updateBuddy } from "./islandResidents.js";
@@ -18,7 +19,7 @@ import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
  * 8. Raycaster 島嶼點擊偵測、1.2 秒沿曲線上下彈跳 (Bobbing) 跑向目標碼頭，抵達後觸發 openIslandDrawer(islandId)
  * 9. 七座島嶼四階段建築繁榮度（Lv.0 ~ Lv.3：level1Props, level2Props, level3Props）、updateIslandsProgress() 與升級 Scale Bounce 彈跳動畫
  */
-(() => {
+export function initIslandMap() {
   const mapWrap = document.querySelector("#viewMap .map-wrap");
   if (typeof THREE === "undefined") {
     console.warn("[island_3d] Three.js 未載入，略過 3D 場景初始化。");
@@ -18067,4 +18068,4 @@ import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
     stage.classList.add("is-ready");
     resumeSceneLoop();
   });
-})();
+}
