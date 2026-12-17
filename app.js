@@ -337,6 +337,7 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
   }
   window.openIsland = openIsland;
   function closeDrawer() {
+    if (expandedFrom) setExpanded(null);
     microLabMountSeq++;
     if (window.IslandMicroLabs && typeof window.IslandMicroLabs.unmount === "function") {
       window.IslandMicroLabs.unmount();
@@ -348,7 +349,8 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
   document.addEventListener("keydown", e => {
     if (window.shouldSkipGlobalEvent && window.shouldSkipGlobalEvent(e)) return;
     if (e.key === "Escape" && drawer.classList.contains("open") && !document.querySelector(".modal-wrap.show")) {
-      closeDrawer();
+      if (expandedFrom) setExpanded(null);
+      else closeDrawer();
     }
   });
 
@@ -493,12 +495,62 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
   docWrap.innerHTML = `<div class="modal doc-modal" role="dialog" aria-modal="true"><button class="close" id="docClose" aria-label="關閉">✕</button><div id="docBody"></div></div>`;
   document.body.appendChild(docWrap);
   const docBody = docWrap.querySelector("#docBody");
-  const closeDoc = () => docWrap.classList.remove("show");
+  // 全螢幕套用到整頁，讓課程上方的教材、測驗與列印視窗仍能正常開啟。
+  let expandedFrom = null;
+  let ownsFullscreen = false;
+  const expandButtons = [drawer, docWrap].map(panel => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "course-expand";
+    button.innerHTML = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path/></svg><span></span>`;
+    button.onclick = () => setExpanded(expandedFrom ? null : panel);
+    panel.querySelector(".close").before(button);
+    return button;
+  });
+  function syncExpanded() {
+    document.documentElement.classList.toggle("course-expanded", !!expandedFrom);
+    for (const button of expandButtons) {
+      const label = expandedFrom ? "退出全螢幕" : "全螢幕";
+      button.title = button.querySelector("span").textContent = label;
+      button.setAttribute("aria-label", label);
+      button.querySelector("path").setAttribute("d", expandedFrom
+        ? "M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"
+        : "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6");
+    }
+  }
+  function setExpanded(panel) {
+    expandedFrom = panel;
+    syncExpanded();
+    if (panel && document.fullscreenEnabled && !document.fullscreenElement) {
+      // 瀏覽器拒絕或不支援原生全螢幕時，仍保留滿版閱讀。
+      document.documentElement.requestFullscreen().then(() => {
+        ownsFullscreen = true;
+        if (!expandedFrom) setExpanded(null);
+      }).catch(() => {});
+    } else if (!panel && ownsFullscreen && document.fullscreenElement === document.documentElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+  document.addEventListener("fullscreenchange", () => {
+    if (ownsFullscreen && !document.fullscreenElement) {
+      ownsFullscreen = false;
+      expandedFrom = null;
+      syncExpanded();
+    }
+  });
+  syncExpanded();
+  const closeDoc = () => {
+    if (expandedFrom === docWrap) setExpanded(null);
+    docWrap.classList.remove("show");
+  };
   docWrap.querySelector("#docClose").onclick = closeDoc;
   docWrap.addEventListener("click", (e) => { if (e.target === docWrap) closeDoc(); });
   document.addEventListener("keydown", (e) => {
     if (window.shouldSkipGlobalEvent && window.shouldSkipGlobalEvent(e)) return;
-    if (e.key === "Escape" && docWrap.classList.contains("show")) closeDoc();
+    if (e.key === "Escape" && docWrap.classList.contains("show")) {
+      if (expandedFrom) setExpanded(null);
+      else closeDoc();
+    }
   });
 
   function unitMeta(key) {

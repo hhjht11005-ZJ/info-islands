@@ -4,8 +4,8 @@ import { dream } from './theme.js';
  * ------------------------------------------------------------
  * 1. 水面與岸際層：礁石碎浪、外海礁石/沙洲 + 迷你松樹、2 座海蝕拱門岩
  * 2. 海上交通層：3 艘巡航特色船（木造條紋帆船 / 數據封包運輸艇 / 巨型橡皮小鴨）+ V 型尾跡、8 顆航道浮標
- * 3. 海洋生態層：5 組水下魚群剪影、2 處躍水海豚生態點（含水花粒子與水花環）
- * 4. 天空包覆層：14 朵立體積雲、2 顆拼布熱氣球、9 隻盤旋海鷗、2 架數位紙飛機
+ * 3. 海洋生態層：5 組水下魚群剪影、3 隻章魚、3 隻小鯨魚、2 處躍水海豚生態點（含水花粒子與水花環）
+ * 4. 天空包覆層：14 朵立體積雲、2 顆拼布熱氣球、9 隻盤旋海鷗、2 架數位紙飛機、1 架小直升機
  *
  * 效能原則：
  * - 大量重複物件一律使用 THREE.InstancedMesh 或共用 BufferGeometry + Material。
@@ -932,9 +932,9 @@ import { dream } from './theme.js';
     }
 
     // 新增海上海龜與海中小水母，使用共用幾何材質維持低繪製成本。
-    const seaTargets = dream ? ([]) : undefined;
-    const pickMaterial = dream ? (new THREE.MeshBasicMaterial({ visible: false })) : undefined;
-    const pickGeo = dream ? (new THREE.SphereGeometry(1, 10, 7)) : undefined;
+    const seaTargets = [];
+    const pickMaterial = new THREE.MeshBasicMaterial({ visible: false });
+    const pickGeo = new THREE.SphereGeometry(1, 10, 7);
     function seaFriend(name, home, phase, radius) {
       const group = new THREE.Group();
       const target = new THREE.Mesh(pickGeo, pickMaterial);
@@ -1038,7 +1038,67 @@ import { dream } from './theme.js';
       root.add(group);
       return { group, home, phase: index * 2.1 };
     }));
+    // 內海的小章魚與小鯨魚。每種只建一份頂點色模型，點擊範圍跟著身體移動。
+    const toyMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, flatShading: true });
+    function oval(color, pos, scale, rot) {
+      return { geo: new THREE.SphereGeometry(1, 10, 7), color, pos, scale, rot };
+    }
+    const ink = 0x051225, cream = 0xfff5d9, coral = 0xff3241, blue = 0x1460ce;
+    const octopusParts = [
+      oval(coral, [0, 0.95, 0], [1.48, 1.38, 1.38]),
+      oval(0xff915c, [0, 0.81, 1.35], [0.32, 0.27, 0.22]),
+      oval(ink, [0, 0.83, 1.54], [0.15, 0.13, 0.06])
+    ];
+    for (let i = 0; i < 8; i++) {
+      const a = i * TAU / 8;
+      octopusParts.push(oval(coral, [1.35 * Math.sin(a), 0.12, 1.35 * Math.cos(a)],
+        [0.47, 0.42, 0.92], [0, a, 0]));
+    }
+    const whaleParts = [
+      oval(blue, [0, 0.46, 0], [1.57, 1.43, 2.05]),
+      oval(cream, [0, -0.06, 0.42], [1.46, 0.97, 1.81]),
+      oval(blue, [0, 0.58, -1.9], [0.58, 0.49, 1.15], [0.42, 0, 0])
+    ];
+    for (const side of [-1, 1]) {
+      octopusParts.push(
+        oval(ink, [0.62 * side, 1.34, 1.19], [0.16, 0.23, 0.14]),
+        oval(0xff9481, [0.93 * side, 1, 1], [0.24, 0.13, 0.13]));
+      whaleParts.push(
+        oval(ink, [1.14 * side, 0.97, 1.19], [0.21, 0.23, 0.21]),
+        oval(blue, [1.48 * side, 0.33, -0.34], [0.91, 0.22, 0.5], [0, side * 0.6, -side * 0.28]),
+        oval(blue, [0.55 * side, 1.06, -2.84], [0.9, 0.22, 0.48], [0, side * 0.48, side * 0.22]));
+    }
+    const octopusGeo = mergeParts(octopusParts);
+    const whaleGeo = mergeParts(whaleParts);
+    const lagoonFriends = [0, 1, 2, 3, 4, 5].map(i => {
+      const whale = i % 2 === 1;
+      // 沿相鄰主島的角平分線分布，避開碼頭、航線和中央礁岩。
+      const angle = (i + 0.5) * 360 / 7 - 90;
+      // 北側留出中央礁岩名牌的空間，經典版的礁岩也較大。
+      const home = polar(angle, dream && i !== 0 ? 26 : 36.8);
+      const friend = seaFriend(whale ? "play-whale" : "play-octopus", home, i * 1.7, 2.4);
+      friend.group.add(new THREE.Mesh(whale ? whaleGeo : octopusGeo, toyMaterial));
+      friend.whale = whale;
+      return friend;
+    });
+
+    function updateLagoonFriends(t) {
+      for (const { group, home, phase, whale, tapTime } of lagoonFriends) {
+        const u = t * 0.34 + phase;
+        const x = home.x + 1.65 * Math.sin(u), z = home.z + 1.25 * Math.cos(u);
+        const age = t - tapTime;
+        const jump = age < 1.4 ? Math.sin(Math.PI * age / 1.4) : 0;
+        const bob = Math.sin(2.4 * t + phase);
+        group.position.set(x, waveY(x, z, t) * 0.5 + bob * 0.15 + jump * 2.8, z);
+        const yaw = whale ? Math.atan2(1.65 * Math.cos(u), -1.25 * Math.sin(u)) :
+          0.52 * Math.sin(u) + TAU * THREE.MathUtils.smoothstep(age, 0, 1.4);
+        group.rotation.set(whale ? -0.15 * bob - jump * 0.55 : -0.26, yaw, 0.11 * bob, "YXZ");
+        if (!whale) group.scale.set(1 - bob * 0.05, 1 + bob * 0.09, 1 - bob * 0.05);
+      }
+    }
+
     function updateSeaFriends(t) {
+      updateLagoonFriends(t);
       if (dream) {
         for (const { group, home, phase, fins, tapTime } of turtles) {
           const age = t - tapTime;
@@ -1838,7 +1898,57 @@ import { dream } from './theme.js';
       gullRightMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // 4d. 2 架青藍微光「數位紙飛機」（AI 智慧島 ↔ 資料海灣島高空弧線來回滑翔）+ 微光拖尾
+    // 4d. 蜂蜜黃小直升機，機身、主旋翼和尾旋翼各一次繪製，不加入選島射線。
+    const helicopter = new THREE.Group();
+    helicopter.name = "honey-helicopter";
+    root.add(helicopter);
+    const honey = 0xffa004, glass = 0x073b64;
+    function bar(color, pos, size, rot) {
+      return { geo: new THREE.BoxGeometry(...size), color, pos, rot };
+    }
+    const cabin = [
+      oval(honey, [0, 0, 0], [1.52, 1.46, 1.98]),
+      oval(cream, [0, -0.52, 0.24], [1.39, 1.02, 1.75]),
+      oval(glass, [0, 0.28, 0.86], [1.41, 1.1, 1.36]),
+      oval(honey, [0, 0.36, -2.67], [0.34, 0.35, 2.18], [0.2, 0, 0]),
+      oval(coral, [0, 1.15, -4.4], [0.18, 0.98, 0.51], [-0.3, 0, 0]),
+      bar(ink, [0, 1.62, 0], [0.23, 0.85, 0.23]),
+      oval(coral, [0, 2.12, 0], [0.35, 0.22, 0.35])
+    ];
+    for (const side of [-1, 1]) {
+      cabin.push(
+        oval(cream, [0.52 * side, 0.56, 2.07], [0.16, 0.25, 0.12]),
+        oval(coral, [0.92 * side, 0.18, 1.86], [0.23, 0.13, 0.12]),
+        oval(ink, [1.05 * side, -1.86, 0], [0.14, 0.14, 1.98]),
+        bar(cream, [0.9 * side, -1.44, 0.83], [0.16, 0.95, 0.16], [0, 0, side * 0.36]),
+        bar(cream, [0.9 * side, -1.44, -0.83], [0.16, 0.95, 0.16], [0, 0, side * 0.36]));
+    }
+    const mainRotor = new THREE.Mesh(mergeParts([
+      bar(ink, [0, 0, 0], [8.4, 0.12, 0.42]),
+      ...[-1, 1].map(side => bar(cream, [4.25 * side, 0, 0], [0.63, 0.13, 0.43]))
+    ]), toyMaterial);
+    mainRotor.position.y = 2;
+    const tailRotor = new THREE.Mesh(mergeParts([
+      bar(cream, [0, 0, 0], [0.58, 1.92, 0.18]),
+      bar(ink, [0, 0, 0], [0.6, 0.18, 1.92])
+    ]), toyMaterial);
+    tailRotor.position.set(0, 1.26, -4.42);
+    helicopter.add(new THREE.Mesh(mergeParts(cabin), toyMaterial), mainRotor, tailRotor);
+
+    function updateHelicopter(t, scale) {
+      helicopter.visible = scale > 0.01;
+      if (!helicopter.visible) return;
+      const a = t * 0.14 - 0.8;
+      const x = 34 * Math.cos(a), z = 31 * Math.sin(a);
+      helicopter.position.set(x, 20 + Math.sin(t * 1.7) * 0.76, z);
+      const yaw = Math.atan2(-34 * Math.sin(a), 31 * Math.cos(a));
+      helicopter.rotation.set(0.13, yaw, 0.16 + Math.sin(t * 1.1) * 0.06, "YXZ");
+      helicopter.scale.setScalar(1.35 * scale);
+      mainRotor.rotation.y = 17 * t;
+      tailRotor.rotation.x = 24 * t;
+    }
+
+    // 4e. 2 架青藍微光「數位紙飛機」（AI 智慧島 ↔ 資料海灣島高空弧線來回滑翔）+ 微光拖尾
     function buildPaperPlaneGeometry() {
       const N = [0, 0, 1.0];
       const LW = [-0.78, 0.09, -0.62];
@@ -2010,6 +2120,7 @@ import { dream } from './theme.js';
         updateClouds(t);
       }
       updateBalloons(t);
+      updateHelicopter(t, THREE.MathUtils.smoothstep(viewDistance, 48, 96));
       updateGulls(t);
       if (dream) {
         updatePlanes(t, skyScale);
@@ -2020,21 +2131,16 @@ import { dream } from './theme.js';
 
     setNight(night);
     update(0);
-    const targets = dream ? ([...gullTargets, ...seaTargets]) : undefined;
-    if (dream) {
-      if (duckCruiser) targets.push(...duckCruiser.pivot.children.filter(obj => obj.isMesh));
-    }
+    const targets = [...gullTargets, ...seaTargets];
+    if (duckCruiser) targets.push(...duckCruiser.pivot.children.filter(obj => obj.isMesh));
 
     return {
       root,
       update,
       pickPlayfulTarget: (raycaster) => {
-        const targets = !dream ? (duckCruiser ? [...duckCruiser.pivot.children.filter((obj) => obj.isMesh), ...gullTargets] : gullTargets) : undefined;
         const hit = raycaster.intersectObjects(targets, false)[0];
         if (!hit) return null;
-        if (dream) {
-          if (hit.object.userData.play) return { type: "seaFriend", play: hit.object.userData.play, distance: hit.distance };
-        }
+        if (hit.object.userData.play) return { type: "seaFriend", play: hit.object.userData.play, distance: hit.distance };
         const index = hit.object.userData.playfulGullIndex;
         return Number.isInteger(index) ? { type: "gull", index, distance: hit.distance } : { type: "duck", distance: hit.distance };
       },
