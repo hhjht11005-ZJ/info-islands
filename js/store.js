@@ -932,7 +932,7 @@
     }
 
     const qs = new URLSearchParams();
-    qs.set("mode", "boot");
+    qs.set("mode", "init");
     qs.set("t", tid);
     qs.set("cb", String(Date.now()));
     const reqUrl = `${lbUrl}?${qs.toString()}`;
@@ -952,6 +952,7 @@
           : ((json.teacherInfo && typeof json.teacherInfo === "object") ? json.teacherInfo : null);
         applyTeacherDirectoryUpdate(json.teachersList, serverTeacher, tid);
         if (tid === getTeacherId()) {
+          if (json.config) saveCachedConfig(tid, json.config);
           lastGasBoot = json;
           lastBootTeacherKey = tid;
         }
@@ -1154,9 +1155,6 @@
       } else {
         try { (window.StudentStorage || localStorage).removeItem(`ii:avatar:${profile.cls}-${profile.seat}-${profile.name}`); } catch {}
       }
-      if (typeof window.updateAllIslandArchitectures === "function") {
-        window.updateAllIslandArchitectures({ animateUpgrade: false });
-      }
       return { cloudProgress: [], localProgress: [], needsBackgroundSync: false, isEmptyCloud: true };
     }
     const key = evKey(profile);
@@ -1285,9 +1283,6 @@
       try { (window.StudentStorage || localStorage).removeItem(`ii:avatar:${profile.cls}-${profile.seat}-${profile.name}`); } catch {}
     }
 
-    if (typeof window.updateAllIslandArchitectures === "function") {
-      window.updateAllIslandArchitectures({ animateUpgrade: false });
-    }
 
     const gradeNum = parseGradeFromCls(profile);
     const sKey = buildStudentKey(gradeNum, profile.cls, profile.seat);
@@ -1379,9 +1374,18 @@
       let loginRes = null;
 
       const lbUrl = getLeaderboardUrl();
-      await avatarUpload.catch(() => {});
-      await flushAvatarPending();
-      await flushLeaderboardPending();
+      // 共用電腦只剩其他同學的待送紀錄時，在登入成功後依原順序背景補送。
+      // 本人仍有離線紀錄時，先同步再讀取雲端，避免以舊資料還原。
+      const pendingAvatars = Object.values(ls.get(AV_PENDING, {}) || {});
+      const isCurrentStudent = item => item && (item.teacherId || tid) === tid
+        && String(item.className) === cls && Number(item.seat) === seatNum;
+      const syncBeforeLogin = pendingAvatars.some(isCurrentStudent)
+        || Object.values(ls.get(LB_PENDING, {}) || {}).some(isCurrentStudent);
+      if (syncBeforeLogin) {
+        await avatarUpload.catch(() => {});
+        await flushAvatarPending();
+        await flushLeaderboardPending();
+      }
       if (tid !== getTeacherId()) return { ok: false, msg: "教師已切換，請重新登入" };
       if (lbUrl) {
         try {
@@ -1479,9 +1483,6 @@
           if (window.AvatarSystem && typeof window.AvatarSystem.clearStudentState === "function") {
             window.AvatarSystem.clearStudentState(p, { altNames: [cleanName], resetGuest: true });
           }
-          if (typeof window.updateAllIslandArchitectures === "function") {
-            window.updateAllIslandArchitectures({ animateUpgrade: false });
-          }
         } else {
           syncInfo = restoreCloudStudentData(p, loginRes.student) || { needsBackgroundSync: false };
         }
@@ -1498,11 +1499,17 @@
       } catch {}
       syncLeaderboardPool(p);
       document.dispatchEvent(new CustomEvent("ii:avatar-changed"));
-      if (typeof window.updateAllIslandArchitectures === "function") {
-        window.updateAllIslandArchitectures({ animateUpgrade: false });
-      }
       Store.flush();
-      flushLeaderboardPending();
+      if (!syncBeforeLogin && pendingAvatars.length) {
+        avatarUpload = avatarUpload.catch(() => {}).then(() => {
+          if (tid === getTeacherId()) return flushAvatarPending();
+        });
+        void avatarUpload.then(() => {
+          if (tid === getTeacherId()) return flushLeaderboardPending();
+        });
+      } else {
+        void flushLeaderboardPending();
+      }
       if (lbUrl && (syncInfo.needsBackgroundSync || (loginRes && !loginRes.student && collectAllPassedProgress(p).length > 0))) {
         void uploadLeaderboardScore(p, null, { force: true });
       }

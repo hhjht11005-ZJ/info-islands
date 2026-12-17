@@ -16,6 +16,4 @@ import "./js/avatarGearCatalog.js";
 import "./js/avatarSystem.js";
 import "./js/audio_manager.js";
 import "./js/cloud_task.js";
-import { startTheme } from "./js/theme.js";
-
-startTheme().then(() => import("./interface.js"));
+import "./interface.js";

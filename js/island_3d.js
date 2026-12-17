@@ -1,3 +1,4 @@
+import "./oceanEnvironment.js";
 import { dream } from './theme.js';
 import { createNightSea } from "./nightSea.js";
 import { dressGuardian, restPose, prepareResident, updateBuddy } from "./islandResidents.js";
@@ -18,7 +19,7 @@ import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
  * 8. Raycaster 島嶼點擊偵測、1.2 秒沿曲線上下彈跳 (Bobbing) 跑向目標碼頭，抵達後觸發 openIslandDrawer(islandId)
  * 9. 七座島嶼四階段建築繁榮度（Lv.0 ~ Lv.3：level1Props, level2Props, level3Props）、updateIslandsProgress() 與升級 Scale Bounce 彈跳動畫
  */
-(() => {
+export function initIslandMap() {
   const mapWrap = document.querySelector("#viewMap .map-wrap");
   if (typeof THREE === "undefined") {
     console.warn("[island_3d] Three.js 未載入，略過 3D 場景初始化。");
@@ -14611,11 +14612,19 @@ import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
       ? [aetherCitadelGroup, citadelAscensionGroup, ...islandsGroup.children, mysteryReefGroup, ...npcIsletGroup.children]
       : [aetherCitadelGroup, ...islandsGroup.children, mysteryReefGroup, ...npcIsletGroup.children];
     // r128 射線會穿過隱藏群組。排除尚未解封的聖殿與收起的標籤，避免擋住後方島嶼。
-    const hits = dream ? (raycaster.intersectObjects(pickRoots, true).filter(({ object }) => {
+    const visibleHits = raycaster.intersectObjects(pickRoots, true).filter(({ object }) => {
       for (let node = object; node; node = node.parent) if (!node.visible) return false;
       return true;
-    })) : (raycaster.intersectObjects(pickRoots, true));
-    if (playful && (!hits.length || playful.distance < hits[0].distance)) {
+    });
+    // 浮島和礁岩的透明外框會蓋到後方的主島或生物。重疊時只採用實體網格。
+    const overlap = visibleHits.some(({ object }) => object === citadelHitMesh || object === reefHitMesh)
+      && (playful || visibleHits.some(hit => findIslandRecordFromHit(hit.object)));
+    const hits = overlap
+      ? visibleHits.filter(({ object }) => object !== citadelHitMesh && object !== reefHitMesh)
+      : visibleHits;
+    // 海鷗飛過主島時，點擊仍可登島。海面則保留生物和船隻的互動。
+    const gullOverIsland = playful?.type === "gull" && hits.length && findIslandRecordFromHit(hits[0].object);
+    if (playful && !gullOverIsland && (!hits.length || playful.distance < hits[0].distance)) {
       return { type: "playful", target: playful };
     }
     const hasCitadelHit = hits.some((h) => isAetherCitadelHit(h.object));
@@ -14632,11 +14641,8 @@ import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
       const rec = findIslandRecordFromHit(obj);
       if (rec) {
         if (rec.dimmed) continue; // 不符合年級篩選的島嶼暫停互動
-        const play = dream ? (rec.life.pick(raycaster)) : undefined;
-        if (dream) {
-          if (play) return { type: "islandLife", play };
-        }
-        return { type: "island", rec };
+        // 點到樹木或地標時一併播放動畫，讓整座島都能登島。
+        return { type: "island", rec, play: rec.life?.pick(raycaster) };
       }
       const npcRec = findNpcIslandRecordFromHit(obj);
       if (npcRec) {
@@ -14964,21 +14970,10 @@ import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
       if (hint) hint.textContent = "😊 開心地跳起來！再點我還能換一句話。";
       return;
     }
-    if (dream) {
-
-      if (picked.type === "islandLife") {
-        hideNpcSpeechBubble();
-        picked.play(clock.getElapsedTime());
-        return;
-      }
-    }
-
     if (picked.type === "playful") {
       if (picked.target.type === "gull") oceanEnv?.triggerGullFall?.(picked.target.index);
       if (picked.target.type === "duck") oceanEnv?.tapDuck?.();
-      if (dream) {
-        if (picked.target.type === "seaFriend") picked.target.play();
-      }
+      if (picked.target.type === "seaFriend") picked.target.play();
       return;
     }
 
@@ -15003,6 +14998,7 @@ import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
     }
 
     if (picked.type === "island" && picked.rec) {
+      picked.play?.(clock.getElapsedTime());
       setPlayerCursorTarget(picked.rec.id, { persist: true });
       focusOnIsland(picked.rec);
       startRunToIsland(picked.rec);
@@ -15541,10 +15537,11 @@ import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
 
     // 判斷中央聖殿島是否達成 7 島 100% 終極解鎖
     const allSevenFull = fullCount === islandRecords.length && islandRecords.length >= 7;
+    // 封印時只包覆礁岩底座，岩峰由實際網格判定，避免透明圓柱遮住後方主島。
+    reefHitMesh.scale.y = allSevenFull ? 1 : 0.27;
+    reefHitMesh.position.y = 19.8 * reefHitMesh.scale.y;
     if (dream) {
       reefTerrain.scale.setScalar(allSevenFull ? 1 : 0.7);
-      reefHitMesh.scale.y = allSevenFull ? 1 : 0.27;
-      reefHitMesh.position.y = 19.8 * reefHitMesh.scale.y;
       sanctuaryState.litCount = fullCount;
     }
     if (allSevenFull) {
@@ -15800,9 +15797,7 @@ import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
   function triggerBoardingCameraTransition() {
     if (dream) {
       setBoardingView();
-    }
-    const { toPos, toTarget } = dream ? (cameraIntroState) : undefined;
-    if (dream) {
+      const { toPos, toTarget } = cameraIntroState;
       cameraFocusState.active = false;
       cameraFocusState.isFocused = false;
       if (camera.position.distanceToSquared(toPos) < 0.01 &&
@@ -16629,11 +16624,8 @@ import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
       }
       oceanPosAttr.needsUpdate = true;
       oceanGeo.computeVertexNormals();
+      oceanEnv?.update(t, camera.position.distanceTo(controls.target));
       if (dream) {
-
-        // 四層大環境生態動態更新
-        if (oceanEnv) oceanEnv.update(t, camera.position.distanceTo(controls.target));
-
         rippleItems.forEach(({ x, z, phase }, i) => {
           const shimmer = Math.max(0, Math.sin(t * 1.8 + phase) * Math.cos(t * 0.7 + x));
           glint.position.set(x + 0.25 * Math.sin(t + phase), 0.16, z);
@@ -16643,9 +16635,6 @@ import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
         });
         glints.instanceMatrix.needsUpdate = true;
       } else {
-
-        // 四層大環境生態動態更新
-        if (oceanEnv) oceanEnv.update(t);
 
         // 2. 白天白色微波輕微起伏與擺動
         rippleItems.forEach((item) => {
@@ -18079,4 +18068,4 @@ import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
     stage.classList.add("is-ready");
     resumeSceneLoop();
   });
-})();
+}

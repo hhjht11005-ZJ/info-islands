@@ -346,7 +346,7 @@ body > main { padding: 0; pointer-events: none; }
 }
 #map { width: 100%; height: auto; display: none; }
 .route-toggle { display: none; position: absolute; top: 12px; left: 16px; font-size: .85rem; background: rgba(0,0,0,.35); padding: 4px 12px; border-radius: 999px; pointer-events: auto; }
-#viewMap .map-wrap.fallback-2d #map { display: block; }
+#viewMap .map-wrap.fallback-2d #map { display: block; pointer-events: auto; }
 #viewMap .map-wrap.fallback-2d .route-toggle { display: inline-flex; }
 #island3dStage {
   position: fixed;
@@ -7238,20 +7238,6 @@ body.has-teacher-cockpit-dock .cloud-task-card { bottom: 76px; }
 #qForm .q-jumps button { min-width: 44px; min-height: 44px; position: relative; }
 #qForm .q-jumps button.answered::after { content: "✓"; margin-left: 4px; }
 
-#themeReload:not([hidden]) {
-  position: fixed;
-  bottom: calc(12px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 10020;
-  background: #183956;
-  color: white;
-  padding: 12px 18px;
-  border-radius: 24px;
-  box-shadow: 0 3px 16px #00152755;
-  white-space: nowrap;
-}
-body:has(.modal-wrap.show, #tcCockpit.show, #tcAuthModal.show) #themeReload { display: none; }
 /* Keep a sync conflict visible without interrupting an active quiz. */
 .avatar-sync-notice:not([hidden]) {
   position: fixed;
@@ -7277,4 +7263,56 @@ body:has(.modal-wrap.show, #tcCockpit.show, #tcAuthModal.show) #themeReload { di
   background: #fff;
   color: #38260c;
   cursor: pointer;
+}
+
+/* 課程、完整教案與學習單共用滿版閱讀模式 */
+@media screen {
+  .course-expand {
+    position: absolute; top: 10px; right: 60px; z-index: 4;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 44px; min-width: 44px; padding: 0 13px; border-radius: 24px;
+    color: white; background: #062844da; border: 1px solid #cbf7ff80;
+    font-size: .9rem; font-weight: 700;
+  }
+  .course-expand:hover { background: #114e6e; }
+  .course-expand:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
+  #drawer .voy-postcard { padding-right: 150px; }
+  #docModal #docBody .q-head { padding-right: 176px; }
+  .course-expanded #drawer.open {
+    width: 100%; border: 0; transition: none;
+  }
+  .course-expanded #drawer .d-head {
+    min-height: 64px; padding: 12px 200px 12px 22px;
+    display: flex; align-items: center;
+  }
+  .course-expanded #drawer .voy-postcard { padding: 0; }
+  .course-expanded #drawer .d-head :is(.big, p, .voy-kicker, .voy-isle, .d-completion) { display: none; }
+  .course-expanded #docModal { padding: 0; }
+  .course-expanded #docModal .doc-modal {
+    display: flex; flex-direction: column; width: 100%; height: 100vh;
+    height: 100dvh; max-height: none; border: 0; border-radius: 0;
+  }
+  .course-expanded #docBody { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .course-expanded #docModal #docBody .q-head { padding-right: 200px; }
+  .course-expanded #docBody .doc-pad { flex: 1; min-height: 0; max-height: none; }
+  .course-expanded :is(#tabBody, #docBody .doc-pad) {
+    padding-inline: max(4vw, (100% - 1120px) / 2);
+    font-size: clamp(1.05rem, 1.5vw, 1.5rem); line-height: 1.8;
+    overflow-wrap: anywhere;
+  }
+  .course-expanded :is(#tabBody, #docBody) :is(.study-lead, .study-list, .study-note, .study-table,
+    .flow-strip span, .step-title b, .ws-q, .ws-hint, .ws-ans, .flow-table td, .flow-table th) { font-size: 1em; }
+  .course-expanded :is(#tabBody, #docBody) :is(h3, .ubar-title b) { font-size: 1.2em; }
+}
+@media screen and (max-width: 640px), screen and (max-height: 540px) {
+  .course-expand { padding: 0; }
+  .course-expand span { display: none; }
+  #drawer .voy-postcard { padding-right: 100px; }
+  #drawer .voy-postcard .voy-isle { display: none; }
+  .course-expanded #drawer .d-head, #docModal #docBody .q-head,
+  .course-expanded #docModal #docBody .q-head { padding-right: 114px; }
+  #docModal #docBody .q-head { min-height: 64px; }
+}
+@media print {
+  .course-expand { display: none; }
 }

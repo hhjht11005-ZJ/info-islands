@@ -227,36 +227,16 @@
     renderTeacherConnectionUI();
   });
 
-  // 兩階段非阻塞背景同步：
-  // 1) 立即從 SWR 快取在 0ms 渲染登入介面
-  // 2) 背景發送輕量 ?mode=boot&t=... 預熱 GAS 容器並秒速更新學校清單
-  // 3) 同時背景靜默拉取完整排行榜與公告更新 localStorage 快取
+  // 與公告共用同一份啟動請求。排行榜等學生打開時才讀取。
   if (hasLbSync) {
     directorySyncState = "syncing";
-    if (typeof Store.fetchGasBoot === "function") {
-      bootSyncPromise = Store.fetchGasBoot().then(() => {
-        directoryLoaded = true;
-        directorySyncState = "ok";
-        renderTeacherConnectionUI();
-      }).catch(() => {
-        if (!directoryLoaded) directorySyncState = "error";
+    bootSyncPromise = Store.fetchGasBoot().catch(() => {
+      if (!directoryLoaded) {
+        directorySyncState = "error";
         directoryLoaded = true;
         renderTeacherConnectionUI();
-      });
-    }
-    if (typeof Store.fetchGasSnapshot === "function") {
-      void Store.fetchGasSnapshot().then(() => {
-        directoryLoaded = true;
-        directorySyncState = "ok";
-        renderTeacherConnectionUI();
-      }).catch(() => {
-        if (!directoryLoaded && !bootSyncPromise) {
-          directorySyncState = "error";
-          directoryLoaded = true;
-          renderTeacherConnectionUI();
-        }
-      });
-    }
+      }
+    });
   } else {
     directoryLoaded = true;
     directorySyncState = "ok";
@@ -415,17 +395,7 @@
       ]);
 
       if (r && r.status === "need_pin_setup") {
-        const targetP = {
-          cls: String(v.grade) + String(v.room).padStart(2, "0"),
-          seat: Number(v.seat),
-          name: v.name
-        };
-        if (typeof Store.clearStudentLocalData === "function") {
-          Store.clearStudentLocalData(targetP, { includeActiveIsland: true, clearLeaderboardCaches: true });
-        }
-        if (window.AvatarSystem && typeof window.AvatarSystem.clearStudentState === "function") {
-          window.AvatarSystem.clearStudentState(targetP, { resetGuest: true });
-        }
+        // Store.login 已清理該學生的舊資料。
         renderChip();
         if (typeof window.updateAllIslandArchitectures === "function") {
           window.updateAllIslandArchitectures({ animateUpgrade: false });
@@ -453,20 +423,6 @@
           pinInput.select();
         }
         return;
-      }
-
-      if (r.student && typeof Store.isCloudStudentRecordEmpty === "function" && Store.isCloudStudentRecordEmpty(r.student)) {
-        const curP = Store.profile || {
-          cls: String(v.grade) + String(v.room).padStart(2, "0"),
-          seat: Number(v.seat),
-          name: v.name
-        };
-        if (typeof Store.clearStudentLocalData === "function") {
-          Store.clearStudentLocalData(curP, { includeActiveIsland: true, clearLeaderboardCaches: true, altNames: [v.name] });
-        }
-        if (window.AvatarSystem && typeof window.AvatarSystem.clearStudentState === "function") {
-          window.AvatarSystem.clearStudentState(curP, { altNames: [v.name], resetGuest: true });
-        }
       }
 
       resetPinSetupState();

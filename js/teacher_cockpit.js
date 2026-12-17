@@ -1,5 +1,6 @@
 /* 教師戰情室（Teacher Cockpit）：多校多師登入與註冊開通 + 學生入口 QR Code + 名冊管理 + 抓漏雷達 + 3D 舞台遙控 + 高頻錯題投影 */
 import QRCode from "qrcode";
+import { loadIslandMap } from "./mapLoader.js";
 
 (() => {
   const SESSION_KEY = "ii:teacher_cockpit_pwd";
@@ -567,7 +568,6 @@ import QRCode from "qrcode";
     const rawUnlock = src.unlockCitadel;
     const unlockCitadel = rawUnlock === true || String(rawUnlock || "").trim().toLowerCase() === "true" || String(rawUnlock || "").trim() === "1";
     return {
-      artTheme: src.artTheme === "dream" ? "dream" : "classic",
       announcement: String(src.announcement || ""),
       targetIsland: String(src.targetIsland || ""),
       taskLinkTitle: String(src.taskLinkTitle || ""),
@@ -703,7 +703,7 @@ import QRCode from "qrcode";
         <button type="button" class="tc-tab" data-tab="completion" role="tab" aria-selected="false">📊 個別完成度</button>
         <button type="button" class="tc-tab" data-tab="roster" role="tab" aria-selected="false">📋 班級名冊管理</button>
         <button type="button" class="tc-tab" data-tab="wrong" role="tab" aria-selected="false">🎯 班級高頻錯題診斷 Top 3 ＋ 一鍵投影講解</button>
-        <button type="button" class="tc-tab" data-tab="dispatch" role="tab" aria-selected="false">📢 任務與外觀</button>
+        <button type="button" class="tc-tab" data-tab="dispatch" role="tab" aria-selected="false">📢 公告與任務</button>
       </nav>
 
       <div class="tc-global-status" id="tcGlobalStatus" role="status" aria-live="polite" hidden></div>
@@ -909,7 +909,7 @@ import QRCode from "qrcode";
   async function fetchTeacherDashboard(password, explicitSession = null) {
     const sess = explicitSession || getTeacherSession();
     const pwd = String(password || (sess && sess.sessionToken) || "").trim();
-    const payload = { action: "teacher_dashboard", sessionToken: pwd };
+    const payload = { action: "teacher_dashboard", sessionToken: pwd, includeWrongLogs: state.activeTab === "wrong" };
     const tid = (explicitSession && explicitSession.teacherId) || (sess && sess.teacherId) || "";
     const acc = (explicitSession && explicitSession.account) || (sess && sess.account) || "";
     if (tid) payload.teacherId = tid;
@@ -920,6 +920,7 @@ import QRCode from "qrcode";
   async function teacherLoginApi(account, password) {
     return await postGasAction({
       action: "teacher_login",
+      includeWrongLogs: false,
       account: String(account ?? "").trim(),
       password: String(password ?? "").trim()
     }, 8000);
@@ -995,9 +996,9 @@ import QRCode from "qrcode";
       students: Array.isArray(json.students)
         ? json.students
         : (Array.isArray(prevData.students) ? prevData.students : []),
-      wrongLogs: Array.isArray(json.wrongLogs)
-        ? json.wrongLogs
-        : (Array.isArray(prevData.wrongLogs) ? prevData.wrongLogs : []),
+      wrongLogs: json.wrongLogsDeferred ? [] : (Array.isArray(json.wrongLogs) ? json.wrongLogs : prevData.wrongLogs),
+      wrongLogsDeferred: json.wrongLogsDeferred === true
+        || (!Array.isArray(json.wrongLogs) && !!prevData.wrongLogsDeferred),
       config: (json.config && typeof json.config === "object")
         ? json.config
         : (prevData.config || null)
@@ -1347,7 +1348,42 @@ import QRCode from "qrcode";
   }
 
   /* ---- 渲染分頁二：班級高頻錯題診斷 Top 3 ---- */
+  async function loadWrongLogs(data) {
+    const session = getTeacherSession();
+    if (data.loadingWrongLogs || !session) return;
+    data.loadingWrongLogs = true;
+    try {
+      const result = await postGasAction({
+        action: "teacher_dashboard", section: "wrongLogs",
+        teacherId: session.teacherId, sessionToken: session.sessionToken
+      });
+      // 教師登出、切換帳號或重新同步後，丟棄舊請求。
+      if (data !== state.data || getTeacherSession()?.sessionToken !== session.sessionToken) return;
+      if (result.status === "unauthorized") {
+        openAuthModal("教師驗證已逾時，請重新登入");
+        return;
+      }
+      if (result.status !== "ok" || !Array.isArray(result.wrongLogs)) throw new Error("無法取得錯題");
+      data.wrongLogs = result.wrongLogs;
+      data.wrongLogsDeferred = false;
+      if (!state.selectedClass) state.selectedClass = getAllClasses()[0] || "";
+      if (state.activeTab === "wrong") renderMainBody();
+    } catch {
+      if (state.data === data && state.activeTab === "wrong") {
+        cockpitWrap.querySelector("#tcMainBody").innerHTML =
+          '<div class="tc-empty">無法載入錯題，請點上方「同步」重試。</div>';
+      }
+    } finally {
+      data.loadingWrongLogs = false;
+    }
+  }
+
   function renderWrongTab(body) {
+    if (state.data.wrongLogsDeferred) {
+      body.innerHTML = '<div class="tc-empty" role="status">正在載入班級錯題…</div>';
+      void loadWrongLogs(state.data);
+      return;
+    }
     const cls = state.selectedClass;
     if (!cls) {
       state.wrongTop3Items = [];
@@ -1355,6 +1391,7 @@ import QRCode from "qrcode";
       return;
     }
     const buckets = new Map();
+    const questions = new Map();
     state.data.wrongLogs.forEach((w) => {
       if (String(w.className || w.cls || "").trim() !== cls) return;
       const rawQKey = String(w.questionKey || "").trim();
@@ -1362,7 +1399,9 @@ import QRCode from "qrcode";
       const rawDiff = String(w.difficulty || "").trim();
       if (!rawQKey && !rawUnitId) return;
 
-      const info = findQuestionForProjection(rawUnitId, rawDiff, rawQKey);
+      const lookup = JSON.stringify([rawUnitId, rawDiff, rawQKey]);
+      if (!questions.has(lookup)) questions.set(lookup, findQuestionForProjection(rawUnitId, rawDiff, rawQKey));
+      const info = questions.get(lookup);
       const bucketKey = info.question
         ? `resolved::${info.unitId}::${info.difficulty}::${info.question.id || info.questionIndex}`
         : `raw::${info.unitId}::${info.difficulty}::${rawQKey}`;
@@ -1762,45 +1801,6 @@ import QRCode from "qrcode";
     }
   }
 
-  async function publishTheme(form) {
-    const session = getTeacherSession();
-    const status = form.querySelector("[role=status]");
-    if (!session?.sessionToken || !session.teacherId) {
-      status.textContent = "請重新登入教師帳號後再發布。";
-      return;
-    }
-    const select = form.querySelector("select");
-    const button = form.querySelector("button");
-    if (button.disabled) return;
-    const artTheme = select.value;
-    button.disabled = select.disabled = true;
-    status.textContent = "正在儲存外觀…";
-    try {
-      // 只更新外觀，保留雲端公告、任務與解鎖狀態。
-      const res = await saveCloudConfig({ artTheme }, session);
-      if (getTeacherSession()?.sessionToken !== session.sessionToken) return;
-      if (res?.status !== "ok" || res.config?.artTheme !== artTheme) {
-        status.textContent = res?.status === "unauthorized"
-          ? "驗證已逾時，請重新登入。"
-          : "未能確認外觀已儲存，請檢查 GAS 是否已更新。";
-        return;
-      }
-      state.data.config = createDraftFromConfig(res.config);
-      if (session.teacherId === window.Store.getTeacherId()) {
-        window.Store.saveCachedConfig(session.teacherId, res.config);
-        window.CloudConfig.set(res.config);
-        document.dispatchEvent(new CustomEvent("ii:theme-saved", {
-          detail: { teacherId: session.teacherId, artTheme }
-        }));
-      }
-      status.textContent = "已發布。學生下次載入地圖時套用，進行中的測驗不受影響。";
-    } catch {
-      status.textContent = "無法確認儲存結果，請重新整理教師資料後確認。";
-    } finally {
-      button.disabled = select.disabled = false;
-    }
-  }
-
   function renderDispatchTab(body) {
     if (!state.dispatchDraft) {
       const fallbackCfg = state.data.config
@@ -1812,22 +1812,6 @@ import QRCode from "qrcode";
     const islands = Array.isArray(window.ISLANDS) ? window.ISLANDS : [];
 
     body.innerHTML = `
-      <section class="tc-panel tc-dispatch-panel">
-        <div class="tc-panel-head"><h3>🎨 系統外觀</h3></div>
-        <form id="tcThemeForm" class="tc-dispatch-form">
-          <label class="tc-df-field">
-            <span>我的學生使用的地圖與介面</span>
-            <select id="tcArtTheme" name="artTheme">
-              <option value="classic">經典版（原版美術）</option>
-              <option value="dream"${state.data.config?.artTheme === "dream" ? " selected" : ""}>夢幻版（新版美術）</option>
-            </select>
-          </label>
-          <div class="tc-df-actions">
-            <button type="submit" class="btn-primary tc-df-save-btn">發布外觀</button>
-          </div>
-          <p role="status" class="tc-df-status">重新載入網頁後生效。保留成績、角色、裝備與獎勵。</p>
-        </form>
-      </section>
       <section class="tc-panel tc-dispatch-panel">
         <div class="tc-panel-head">
           <h3>📢 雲端動態公告與任務派發設定</h3>
@@ -3368,7 +3352,6 @@ import QRCode from "qrcode";
       window.CloudConfig.setLocalCitadelOverride(nextFlag);
     }
     const baseCfg = {
-      artTheme: state.data.config?.artTheme ?? cloudCur.artTheme,
       announcement: String((state.data.config && state.data.config.announcement) ?? cloudCur.announcement ?? ""),
       targetIsland: String((state.data.config && state.data.config.targetIsland) ?? cloudCur.targetIsland ?? ""),
       taskLinkTitle: String((state.data.config && state.data.config.taskLinkTitle) ?? cloudCur.taskLinkTitle ?? ""),
@@ -3416,9 +3399,9 @@ import QRCode from "qrcode";
 
   function minimizeFor3DStage(stageNum) {
     state.activeStage = stageNum;
-    if (typeof window.previewAllStage === "function") {
-      window.previewAllStage(stageNum);
-    }
+    void loadIslandMap().then(() => {
+      if (state.isMinimized && state.activeStage === stageNum) window.previewAllStage?.(stageNum);
+    });
     state.isMinimized = true;
     cockpitWrap.classList.remove("show");
     cockpitWrap.classList.add("pointer-events-none");
@@ -3449,6 +3432,7 @@ import QRCode from "qrcode";
     const sess = getTeacherSession();
     if (sess && sess.sessionToken) {
       hideStudentLoginModal();
+      void loadIslandMap();
     }
     notifyCockpitToggle();
     if (window.__island3D && typeof window.__island3D.resumeMainMapControls === "function") {
@@ -4049,11 +4033,6 @@ import QRCode from "qrcode";
   });
 
   cockpitWrap.addEventListener("submit", (e) => {
-    if (e.target?.id === "tcThemeForm") {
-      e.preventDefault();
-      void publishTheme(e.target);
-      return;
-    }
     if (e.target && e.target.id === "tcDispatchForm") {
       e.preventDefault();
       handleDispatchPublish();

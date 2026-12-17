@@ -3,9 +3,12 @@ const read=f=>fs.readFileSync(f,'utf8');
 class Sheet{
  constructor(){this.rows=[[]];}
  getLastRow(){return this.rows.length}
- getRange(row,col,height=1,width=1){return {clearContent:()=>{for(let i=row-1;i<row-1+height;i++)this.rows[i].fill("",col-1,col-1+width)},setNumberFormat(){return this},setValue:(v)=>{this.rows[row-1]??=[];this.rows[row-1][col-1]=v},setValues:arr=>{for(const [i,rr] of arr.entries()){this.rows[row-1+i]??=[];for(const [j,v] of rr.entries())this.rows[row-1+i][col-1+j]=v}}}}
+ getRange(row,col,height=1,width=1){return {
+  getValues:()=>this.rows.slice(row-1,row-1+height).map(r=>structuredClone(r.slice(col-1,col-1+width))),
+  clearContent:()=>{for(let i=row-1;i<row-1+height;i++)this.rows[i].fill("",col-1,col-1+width)},setNumberFormat(){return this},setValue:(v)=>{this.rows[row-1]??=[];this.rows[row-1][col-1]=v},setValues:arr=>{for(const [i,rr] of arr.entries()){this.rows[row-1+i]??=[];for(const [j,v] of rr.entries())this.rows[row-1+i][col-1+j]=v}}}}
  getDataRange(){return {getValues:()=>structuredClone(this.rows)}}
  deleteRow(i){this.rows.splice(i-1,1)}
+ deleteRows(i,count){this.rows.splice(i-1,count)}
  appendRow(row){this.rows.push(row)}
 }
 let count=0;
@@ -57,28 +60,30 @@ async function run() {
    const sim = system();
    const readConfig = id => sim.gas.getConfigData_(sim.teacherSs(id));
    const save = config => sim.post({ action: "save_config", teacherId: "A", config });
-   assert.equal(readConfig("A").artTheme, "classic");
+   // Existing Config sheets and older clients may still carry a retired appearance setting.
+   sim.teacherSs("A").getSheetByName("Config").appendRow(["artTheme", "classic"]);
+   assert.ok(!("artTheme" in readConfig("A")));
    const p = sim.load("?t=A");
    await p.login();
    p.A.lockPreset();
    await p.quiz("sys-1", "easy", 3);
    const before = p.state();
    save({ announcement: "test", unlockCitadel: "true" });
-   assert.equal(save({ artTheme: "dream" }).config.artTheme, "dream");
+   assert.ok(!("artTheme" in save({ artTheme: "classic" }).config));
    assert.equal(readConfig("A").announcement, "test");
    assert.equal(readConfig("A").unlockCitadel, "true");
-   assert.equal(readConfig("B").artTheme, "classic");
+   assert.equal(readConfig("B").announcement, "");
+   assert.equal(readConfig("B").unlockCitadel, "false");
    save({ announcement: "" });
-   save({ artTheme: "unknown" });
-   assert.equal(readConfig("A").artTheme, "dream");
-   assert.equal(save({ artTheme: "classic" }).config.artTheme, "classic");
+   assert.equal(readConfig("A").announcement, "");
+   assert.equal(readConfig("A").unlockCitadel, "true");
    p.S.logout();
    await p.login();
    assert.deepEqual(p.state(), before);
    sim.gas.authenticateTeacher_ = () => ({ ok: false });
-   assert.equal(save({ artTheme: "dream" }).status, "unauthorized");
-   assert.equal(readConfig("A").artTheme, "classic");
-   console.log("PASS teacher theme isolation, config preservation and student progress");
+   assert.equal(save({ unlockCitadel: "false" }).status, "unauthorized");
+   assert.equal(readConfig("A").unlockCitadel, "true");
+   console.log("PASS retired theme ignored, teacher config isolation and student progress");
  }
 
  const sim=system(), p=sim.load(); await p.login(); p.A.lockPreset();
