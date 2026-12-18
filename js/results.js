@@ -1,3 +1,4 @@
+import { loadChart } from "./chartLoader.js";
 import { dream } from './theme.js';
 import { mark } from "./voyageArt.js";
 
@@ -840,7 +841,12 @@ import { mark } from "./voyageArt.js";
 
     $("#radarStatus").hidden = typeof Chart !== "undefined";
     $(".radar-box").hidden = !$("#radarStatus").hidden;
-    if (typeof Chart === "undefined") return;
+    if (typeof Chart === "undefined") {
+      loadChart().then(loaded => {
+        if (loaded && wrap.classList.contains("show") && Store.profile) renderProgress();
+      });
+      return;
+    }
     if (chart) chart.destroy();
     const ctx = $("#radarCanvas").getContext("2d");
     chart = new Chart(ctx, {

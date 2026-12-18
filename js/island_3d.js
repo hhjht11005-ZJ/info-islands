@@ -1,4 +1,4 @@
-import "./oceanEnvironment.js";
+import { loadChart } from "./chartLoader.js";
 import { dream } from './theme.js';
 import { createNightSea } from "./nightSea.js";
 import { dressGuardian, restPose, prepareResident, updateBuddy } from "./islandResidents.js";
@@ -412,13 +412,16 @@ export function initIslandMap() {
   camera.lookAt(defaultCamTarget);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  // 高像素密度裝置以較少的像素繪製相同模型，保留抗鋸齒與陰影。
+  const compactGPU = navigator.hardwareConcurrency <= 4 || navigator.deviceMemory <= 4 || initWidth < 720;
+  const mapPixelRatio = () => Math.min(window.devicePixelRatio || 1, compactGPU ? 1.25 : 2);
   if (dream) {
     // 畫布尺寸由 CSS 即時跟隨視窗，避免 resize 事件前沿用舊的行內寬高。
     renderer.setSize(initWidth, initHeight, false);
   } else {
     renderer.setSize(initWidth, initHeight);
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(mapPixelRatio());
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputEncoding = THREE.sRGBEncoding;
@@ -455,8 +458,11 @@ export function initIslandMap() {
   const mainDirLight = dream ? (new THREE.DirectionalLight(THEME.day.dirColor, THEME.day.dirIntensity)) : (new THREE.DirectionalLight(0xfff5db, 0.75));
   mainDirLight.position.copy(THEME.day.dirPos);
   mainDirLight.castShadow = true;
-  mainDirLight.shadow.mapSize.width = 2048;
-  mainDirLight.shadow.mapSize.height = 2048;
+  const shadowSize = compactGPU ? 1024 : 2048;
+  mainDirLight.shadow.mapSize.set(shadowSize, shadowSize);
+  // 投影由光源決定，鏡頭移動時可重用；角色的陰影仍定期更新。
+  renderer.shadowMap.autoUpdate = false;
+  let lastShadow = -Infinity;
   const shadowCamSize = dream ? (65) : (52);
   mainDirLight.shadow.camera.left = -shadowCamSize;
   mainDirLight.shadow.camera.right = shadowCamSize;
@@ -7150,11 +7156,13 @@ export function initIslandMap() {
     return bg;
   }
 
+  const pineCrowns = new Map();
   function addCitadelPineTree(parent, x, y, z, colorHex = 0x3ab764, scale = 1.0) {
     const tg = new THREE.Group();
     tg.position.set(x, y, z);
     tg.scale.setScalar(scale);
-    const crownMat = new THREE.MeshStandardMaterial({ color: colorHex, flatShading: true, roughness: 0.65 });
+    if (!pineCrowns.has(colorHex)) pineCrowns.set(colorHex, new THREE.MeshStandardMaterial({ color: colorHex, flatShading: true, roughness: 0.65 }));
+    const crownMat = pineCrowns.get(colorHex);
     const trunk = new THREE.Mesh(decorGeo.trunk, sharedToyTreeTrunkMat);
     trunk.position.y = 0.35;
     const c1 = new THREE.Mesh(decorGeo.crownLo, crownMat);
@@ -11369,6 +11377,7 @@ export function initIslandMap() {
     opacity: 0.94
   }));
 
+  const cloudPuff = new THREE.DodecahedronGeometry(1, 0);
   function createLowPolyCloud(scale = 1) {
     const grp = new THREE.Group();
     const puffConfigs = [
@@ -11379,10 +11388,9 @@ export function initIslandMap() {
       { x: 0.65, y: 0.48, z: 0.38, sx: 1.15, sy: 0.82, sz: 0.95, r: 1.05 }
     ];
     puffConfigs.forEach((p, idx) => {
-      const geo = new THREE.DodecahedronGeometry(p.r, 0);
-      const mesh = new THREE.Mesh(geo, cloudMat);
+      const mesh = new THREE.Mesh(cloudPuff, cloudMat);
       mesh.position.set(p.x, p.y, p.z);
-      mesh.scale.set(p.sx, p.sy, p.sz);
+      mesh.scale.set(p.sx, p.sy, p.sz).multiplyScalar(p.r);
       mesh.rotation.set(idx * 0.4, idx * 0.7, idx * 0.3);
       if (!dream) {
         mesh.castShadow = true;
@@ -14250,7 +14258,9 @@ export function initIslandMap() {
     }
   }
 
-  function openSanctuaryCertificateModal() {
+  let certificateVersion = 0;
+  async function openSanctuaryCertificateModal() {
+    const version = ++certificateVersion;
     const p = window.Store && window.Store.profile;
     const school = (window.APP_CONFIG && window.APP_CONFIG.SCHOOL) || "資訊課程島學園";
     const gradeMap = { "7": "七", "8": "八", "9": "九" };
@@ -14314,7 +14324,9 @@ export function initIslandMap() {
       return rec ? (rec.progressPct || 0) : 0;
     });
 
-    if (typeof Chart !== "undefined") {
+    const Chart = await loadChart();
+    if (version !== certificateVersion || !certModalWrap.classList.contains("show")) return;
+    if (Chart) {
       if (certRadarChart) certRadarChart.destroy();
       certRadarChart = new Chart(canvas.getContext("2d"), {
         type: "radar",
@@ -15027,8 +15039,9 @@ export function initIslandMap() {
 
   // 四層大環境生態（淺灘浪花/礁石拱門、巡航船與浮標、魚群海豚、積雲熱氣球海鷗紙飛機）
   // 只讀取主島與 NPC 島座標進行避讓，不修改任何島嶼、吊橋與計分邏輯
-  if (typeof window.createOceanEnvironment === "function") {
+  async function loadOcean() {
     try {
+      await import("./oceanEnvironment.js");
       oceanEnv = window.createOceanEnvironment({
         THREE,
         scene,
@@ -15038,6 +15051,7 @@ export function initIslandMap() {
         ringRadius,
         isNight
       });
+      oceanEnv?.loadCoast?.(camera);
     } catch (err) {
       console.warn("[oceanEnvironment] 初始化失敗，已略過環境生態層：", err);
       oceanEnv = null;
@@ -15250,7 +15264,7 @@ export function initIslandMap() {
 
       renderer.setSize(w, h);
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(mapPixelRatio());
   }
 
   window.addEventListener("resize", handleResize);
@@ -17828,6 +17842,8 @@ export function initIslandMap() {
       camera.lookAt(controls.target);
       frameMapLabels();
     }
+    renderer.shadowMap.needsUpdate = t - lastShadow >= (compactGPU ? 1/12 : 1/24);
+    if (renderer.shadowMap.needsUpdate) lastShadow = t;
     renderer.render(scene, camera);
     hasRenderedInitialFullFrame = true;
   }
@@ -17979,7 +17995,7 @@ export function initIslandMap() {
     controls.enabled = !cockpitOpen && !isModalOpen && !loginOpen;
     if (!loginOpen) lastRenderTimestamp = 0;
     if (animFrameId === null) {
-      animate();
+      animFrameId = requestAnimationFrame(animate);
     }
     if (!cockpitOpen && !isModalOpen && !loginOpen) {
       controls.update();
@@ -18075,8 +18091,8 @@ export function initIslandMap() {
   requestAnimationFrame(() => {
     stage.classList.add("is-ready");
     document.dispatchEvent(new CustomEvent("ii:map-ready"));
-    // 先呈現可操作的主島，再於下一次繪製後開始載入遠景。
-    requestAnimationFrame(() => oceanEnv?.loadCoast?.(camera));
+    // 主島就緒後才要求海上景物，避免重複繪製第一幀。
+    void loadOcean();
     resumeSceneLoop();
   });
 }

@@ -38,13 +38,36 @@ var GLOBAL_LB_HEADER = [
   "maskedName", "totalScore", "crownCount", "updatedAt", "avatarLook(JSON)"
 ];
 
+// 只快取公開的教師代碼與公告。改版號後，並行中的舊讀取也無法覆蓋新設定。
+var BOOT_VERSION_KEY = "public-init-v1";
+function refreshBootVersion_(cache) {
+  var version = Utilities.getUuid();
+  cache.put(BOOT_VERSION_KEY, version, 21600);
+  return version;
+}
+
+function invalidatePublicBoot_() {
+  SpreadsheetApp.flush();
+  try { refreshBootVersion_(CacheService.getScriptCache()); } catch (ignored) {}
+}
+
 function doGet(e) {
   try {
-    var masterSs = masterSs_();
     var params = (e && e.parameter) ? e.parameter : {};
     var mode = params.mode ? String(params.mode).trim().toLowerCase() : "";
     var teacherId = String(params.teacherId || params.t || "").trim();
 
+    var cache = null, cacheKey;
+    if ((mode === "init" || mode === "boot") && teacherId.length <= 100) {
+      try {
+        cache = CacheService.getScriptCache();
+        var version = cache.get(BOOT_VERSION_KEY) || refreshBootVersion_(cache);
+        cacheKey = version + ":" + mode + ":" + teacherId;
+        var cached = cache.get(cacheKey);
+        if (cached) return jsonOut_(JSON.parse(cached));
+      } catch (ignored) { cache = null; }
+    }
+    var masterSs = masterSs_();
     var allTeachers = listTeacherRecords_(masterSs);
     var teachersList = allTeachers.map(function (t) {
       return { teacherId: t.teacherId };
@@ -62,25 +85,19 @@ function doGet(e) {
       }
     }
 
-    // 輕量啟動預熱端點（?mode=boot&t=...）：僅回傳學校／教師目錄與目前教師資訊，秒速回應並預熱容器
-    if (mode === "boot") {
-      return jsonOut_({
-        status: "ok",
-        mode: "boot",
-        teachersList: teachersList,
-        currentTeacher: currentTeacher
-      });
-    }
-
     var targetSs = masterSs;
-    if (teacherId) {
+    if (mode !== "boot" && teacherId) {
       targetSs = found ? openTeacherSpreadsheet_(found, masterSs) : null;
     }
 
-    var config = targetSs ? getConfigData_(targetSs) : defaultConfigObj_();
-    // 登入頁只需目錄和公告。完整風雲榜由原有的查詢端點提供。
-    if (mode === "init") {
-      return jsonOut_({ status: "ok", mode: mode, teachersList: teachersList, currentTeacher: currentTeacher, config: config });
+    var config = mode === "boot" ? null : (targetSs ? getConfigData_(targetSs) : defaultConfigObj_());
+    if (mode === "init" || mode === "boot") {
+      var result = { status: "ok", mode: mode, teachersList: teachersList, currentTeacher: currentTeacher };
+      if (mode === "init") result.config = config;
+      if (cache && (!teacherId || found)) {
+        try { cache.put(cacheKey, JSON.stringify(result), 60); } catch (ignored) {}
+      }
+      return jsonOut_(result);
     }
     var data = targetSs ? getLeaderboardPublicData_(targetSs) : { "7": [], "8": [], "9": [] };
     var globalData = getGlobalLeaderboardData_(masterSs);
@@ -538,6 +555,7 @@ function registerTeacher_(req) {
     teacherId, schoolName, teacherName, account, passwordHash, sheetId, ts
   ]]);
 
+  invalidatePublicBoot_();
   var teacherPublic = {
     teacherId: teacherId,
     schoolName: schoolName,
@@ -1347,6 +1365,7 @@ function saveConfig_(req) {
     ["unlockCitadel", nextCfg.unlockCitadel]
   ];
   sh.getRange(2, 1, rows.length, 2).setValues(rows);
+  invalidatePublicBoot_();
   return { status: "ok", config: nextCfg };
 }
 

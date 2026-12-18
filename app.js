@@ -1,3 +1,4 @@
+import { loadContent } from "./js/contentLoader.js";
 import { dream } from './js/theme.js';
 import { islandArt, mark, emblem } from "./js/voyageArt.js";
 
@@ -345,15 +346,15 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
     });
     syncDrawerBadges(i);
     syncDrawerCompletion(i);
-    renderTab();
+    renderTab(unitKey);
     drawer.classList.add("open"); backdrop.classList.add("show"); drawer.setAttribute("aria-hidden", "false");
     history.replaceState(null, "", "#" + id);
-    if (unitKey && tab === "順序") {
-      const st = tabBodyEl.querySelector(`.step[data-key="${CSS.escape(unitKey)}"]`);
-      if (!st) return;
-      tabBodyEl.scrollTop = st.offsetTop - tabBodyEl.offsetTop - (tabBodyEl.clientHeight - st.offsetHeight) / 2;
-      st.classList.add("hl"); setTimeout(() => st.classList.remove("hl"), 3200);
-    }
+  }
+  function highlightStep(unitKey) {
+    const st = tabBodyEl.querySelector(`.step[data-key="${CSS.escape(unitKey)}"]`);
+    if (!st) return;
+    tabBodyEl.scrollTop = st.offsetTop - tabBodyEl.offsetTop - (tabBodyEl.clientHeight - st.offsetHeight) / 2;
+    st.classList.add("hl"); setTimeout(() => st.classList.remove("hl"), 3200);
   }
   window.openIsland = openIsland;
   function closeDrawer() {
@@ -477,7 +478,7 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
     return bar + `<div class="ubody">${content}</div>`;
   }
 
-  function renderTab() {
+  function renderTab(unitKey = null) {
     const i = state.island; if (!i) return;
     microLabMountSeq++;
     if (window.IslandMicroLabs && typeof window.IslandMicroLabs.unmount === "function") {
@@ -485,7 +486,20 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
     }
     drawer.classList.toggle("is-lab-wide", state.tab === "延伸" && !state.unit);
     document.querySelectorAll(".tab").forEach(b => { const on = b.dataset.t === state.tab; b.classList.toggle("active", on); b.setAttribute("aria-selected", on); });
+    if (state.tab === "順序" && !window.CONTENT[i.id + "-1"]?.curriculumVersion) {
+      const seq = microLabMountSeq;
+      tabBodyEl.innerHTML = '<p role="status">正在載入本島教材…</p>';
+      loadContent(i.id).then(() => {
+        if (seq === microLabMountSeq && state.island === i) renderTab(unitKey);
+      }, () => {
+        if (seq !== microLabMountSeq) return;
+        tabBodyEl.innerHTML = '<p role="alert">教材暫時無法載入。</p><button>重新載入</button>';
+        tabBodyEl.querySelector("button").onclick = () => renderTab(unitKey);
+      });
+      return;
+    }
     $("#tabBody").innerHTML = state.unit && state.tab === "順序" ? renderUnit(i) : R[state.tab](i); $("#tabBody").scrollTop = 0;
+    if (unitKey && state.tab === "順序") highlightStep(unitKey);
     if (state.tab === "延伸" && !state.unit) {
       void mountMicroLabLazy($("#islandMicroLabMount"), i.id);
     }

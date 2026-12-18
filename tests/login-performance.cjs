@@ -98,3 +98,34 @@ async function sharedComputer() {
   console.log('PASS shared computer starts next login before retrying another student’s uploads');
 }
 sharedComputer().catch(error => { console.error(error); process.exitCode = 1; });
+
+{
+  const { gas, post } = system();
+  const entries = new Map();
+  let reads = 0;
+  gas.jsonOut_ = v => JSON.parse(JSON.stringify(v));
+  gas.CacheService = { getScriptCache: () => ({
+    get: k => entries.get(k),
+    put: (k,v,ttl) => { assert([60,21600].includes(ttl)); entries.set(k,v); }
+  }) };
+  gas.listTeacherRecords_ = () => {
+    reads++;
+    return ['A','B'].map(teacherId => ({ teacherId, passwordHash:'private' }));
+  };
+  gas.openTeacherSpreadsheet_ = teacher => gas.authenticateTeacher_(teacher).targetSs;
+  const init = (t,mode='init') => gas.doGet({parameter:{mode,t}});
+  const save = (teacherId,announcement) => post({action:'save_config',teacherId,config:{announcement}});
+  save('A','A1'); save('B','B1');
+  assert.equal(init('A').config.announcement,'A1');
+  assert.equal(init('A').config.announcement,'A1');
+  assert.equal(reads,1);
+  assert.equal(init('B').config.announcement,'B1');
+  assert.equal(init('A','boot').config,undefined);
+  assert(![...entries.values()].some(v=>v.includes('private')));
+  save('A','A2');
+  assert.equal(init('A').config.announcement,'A2');
+  assert.equal(init('B').config.announcement,'B1');
+  gas.CacheService.getScriptCache = () => {throw Error('unavailable')};
+  assert.equal(init('A').config.announcement,'A2');
+  console.log('PASS public boot cache hit, isolation, invalidation and service fallback');
+}

@@ -300,11 +300,15 @@ export function makeCoast({ THREE:T, root, camera, mergeParts, toyMaterial, pick
   });
 
   let previous=-1,delta=0;
-  const idle=fn=>window.requestIdleCallback ? requestIdleCallback(fn,{timeout:850}) : setTimeout(fn,50);
-  function build() {
-    try { jobs.shift()(); }
-    catch(error) { console.warn("外海景物未能完成",error); }
-    if (jobs.length) requestAnimationFrame(()=>idle(build));
+  const idle=fn=>window.requestIdleCallback ? requestIdleCallback(fn,{timeout:250}) : setTimeout(fn,32);
+  function build(deadline) {
+    // 低幀率時不要為每一小組再等待整幀。閒置時間充足才合併工作。
+    const start = performance.now();
+    do {
+      try { jobs.shift()(); }
+      catch(error) { console.warn("外海景物未能完成",error); }
+    } while (jobs.length && deadline?.timeRemaining() > 4 && performance.now() - start < 4);
+    if (jobs.length) idle(build);
     else {
       cube.dispose();
       sphere.dispose();

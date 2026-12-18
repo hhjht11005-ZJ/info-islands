@@ -2,13 +2,6 @@
 import "./config.js";
 import "./js/studentStorage.js";
 import "./data/islands.js";
-import "./data/units/island-hardware.js";
-import "./data/units/island-security.js";
-import "./data/units/island-creative.js";
-import "./data/units/island-programming.js";
-import "./data/units/island-algo.js";
-import "./data/units/island-data.js";
-import "./data/units/island-ai.js";
 import "./data/curriculum.js";
 import "./js/completion.js";
 import "./js/store.js";
