@@ -14630,7 +14630,7 @@ export function initIslandMap() {
     // r128 射線會穿過隱藏群組。排除尚未解封的聖殿與收起的標籤，避免擋住後方島嶼。
     const visibleHits = raycaster.intersectObjects(pickRoots, true).filter(({ object }) => {
       // 島嶼的透明圓柱延伸到橋上，旅客只應被實體景物遮擋。
-      if (playful?.kind === "walker" && object.userData.islandBounds) return false;
+      if ((playful?.kind === "walker" || playful?.kind === "rail") && object.userData.islandBounds) return false;
       for (let node = object; node; node = node.parent) if (!node.visible) return false;
       return true;
     });
@@ -14970,9 +14970,13 @@ export function initIslandMap() {
     pointerDownPos = null;
 
     // 區分視角拖曳與點擊（移動距離小於 7px 視為點擊）
-    if (dist > 7 || dt > 750) return;
+    if (dist > 7 || dt > 750) {
+      oceanEnv?.root.userData.endTrainRide?.();
+      return;
+    }
 
     const picked = pickSceneTargetAtEvent(e);
+    if (picked?.target?.kind !== "rail") oceanEnv?.root.userData.endTrainRide?.();
     if (!picked) {
       hideNpcSpeechBubble();
       // 點擊空白海面或背景時，鏡頭平滑退回微縮全景
@@ -16433,7 +16437,12 @@ export function initIslandMap() {
     for (const label of mapLabels) {
       const { sprite, minor, main } = label;
       // 從鏡頭的反方向取後緣，讓旋轉鏡頭和俯瞰全景時都看得見塔頂。
-      if (main) sprite.position.set(backX, STAGE_BASE_Y + 8.6, backZ);
+      if (main) {
+        // 南側兩站上方保留車廂與月台的點擊空間。
+        const south = main.id === "algo" || main.id === "code";
+        const offset = south && compactHud === false ? 4 * Math.max(0,Math.cos(yaw)) : 0;
+        sprite.position.set(backX, STAGE_BASE_Y + 8.6 + offset, backZ);
+      }
       if (minor) sprite.position.copy(label.origin);
       sprite.getWorldPosition(labelWorld).applyMatrix4(camera.matrixWorldInverse);
       const depth = -labelWorld.z;
@@ -17832,6 +17841,8 @@ export function initIslandMap() {
         cameraIntroState.active = false;
       }
     }
+
+    oceanEnv?.root.userData.followTrain?.(camera, controls, dt, cameraFocusState.active || cameraIntroState.active || moveState.active);
 
     // 即時同步動森風 NPC 2D 對話氣泡之頭頂投影座標
     if (activeBubbleNpc) {
