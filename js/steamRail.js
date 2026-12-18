@@ -1,39 +1,38 @@
-// 以軌道弧長定位每一節車廂。兩端折返，車輪轉角與行程同步。
-const radius = 17, bend = 16 + Math.PI * radius / 2;
-const length = 2 * bend + 30;
-const stops = [11, bend + 1, bend + 29, length - 11];
-const route = [0, 1, 2, 3, 2, 1];
-const ids = ["data", "algo", "code", "create"];
-const names = ["資料海灣", "演算法山", "程式森林島", "創作協作島"];
-const pierSide = [1,-1,1,-1];
-const dwell = 5, travel = 6, period = dwell + travel;
+// 七島依地圖方位環行。累計里程不歸零，跨圈時車輪與連桿才會連續。
 const {sin, cos, PI} = Math;
+export const ids = ["data", "algo", "code", "create", "citizen", "sys", "ai"];
+const names = ["資料海灣", "演算法山", "程式森林島", "創作協作島", "數位公民島", "電腦探險島", "AI 智慧島"];
+const pierSide = [1,-1,1,-1,1,-1,1];
+const radius = 35, length = 2*PI*radius;
+const spacing = length/ids.length;
+const stops = ids.map((_,i)=>i*spacing);
+const crossingS = 1.5*spacing; // 演算法山與程式森林島之間
+const dwell = 5, travel = 6, period = dwell + travel;
 const ease = u => {
   u = Math.min(1, Math.max(0,u));
   return u*u*(3-2*u);
 };
 
 export function railPoint(s, out = {}) {
-  const east = s > length/2;
-  const d = east ? length-s : s;
-  const a = Math.min(PI/2, Math.max(0,(d-16)/radius));
-  out.x = (east ? 1 : -1) * (15 + radius*cos(a) - Math.max(0,d-bend));
-  out.z = Math.min(15,d-1) + radius*sin(a);
-  out.yaw = (east ? 1 : -1) * (PI/2-a);
+  const yaw = (s-crossingS)/radius;
+  out.x = radius*sin(yaw);
+  out.z = radius*cos(yaw);
+  out.yaw = yaw;
   return out;
 }
 
 export function timetable(seconds, out = {}) {
-  const leg = Math.floor(seconds/period) % route.length;
-  const current = route[leg], next = route[(leg+1)%route.length];
+  const leg = Math.floor(seconds/period);
+  const current = leg % ids.length, next = (current+1) % ids.length;
   const phase = seconds % period;
   out.station = phase < dwell ? current : -1;
   out.next = next;
   out.phase = phase;
-  out.s = stops[current] + (stops[next]-stops[current])*ease((phase-dwell)/travel);
-  const distance = Math.abs(out.s-length/2);
+  out.current = current;
+  out.s = spacing*(leg+ease((phase-dwell)/travel));
+  const distance = Math.abs(out.s%length-crossingS);
   out.red = distance < 13.8;
-  out.gate = ease((distance-9.5)/3.9);
+  out.gate = ease((distance-9.6)/3.8);
   out.door = ease((phase-.1)/.55) * ease((dwell-.1-phase)/.55);
   return out;
 }
@@ -43,7 +42,7 @@ export function steamRail({T,root,box,egg,cone,mesh,glow,repeat,pickGeo,pickMate
   rail.name = "steam-rail";
   const navy=0x153654, black=0x203044, red=0xe63238, cream=0xfff2cf, brass=0xffb838,
     wood=0xbb7044, mint=0x19bb9a, glass=0x65dcf9, white=0xffffff, blue=0x2382d4;
-  const sides=[-1,1], palette=[blue,brass,mint,red];
+  const sides=[-1,1], palette=[blue,brass,mint,red,0xff8a65,0x4fb3ff,0xff6fb5];
   const state=timetable(0), point={};
   const group=(parent,name,x=0,y=0,z=0)=>{
     const g=new T.Group();
@@ -78,10 +77,6 @@ export function steamRail({T,root,box,egg,cone,mesh,glow,repeat,pickGeo,pickMate
     for(const k of sides) track.push(box(0x91acbd,x+k*.7*sin(yaw),1.91,z+k*.7*cos(yaw),1.2,.18,.15,rot));
     if(i%5===1) track.push(box(0x50788d,x,.58,z,.55,1.85,1.42,rot),box(cream,x,1.31,z,.88,.24,2.1,rot));
   }
-  for(const d of [0,length]) {
-    const {x,z}=railPoint(d);
-    track.push(box(red,x,2.44,z,2,.22,.22),box(navy,x,2,z,.37,1,.38));
-  }
   mesh(rail,track);
 
   // 車站的 +Z 面朝島岸，候車區與車門同高。
@@ -100,9 +95,9 @@ export function steamRail({T,root,box,egg,cone,mesh,glow,repeat,pickGeo,pickMate
       for(const z of [4.4,6.9]) parts.push(box(wood,sign*2.7+k*.87,1.12,z,.1,.64,.1));
     }
     for(let j=-2;j<=2;j++) parts.push(box(cream,j*.8,3.52,3.94,.39,.06,1.05));
-    // 站牌以一至四顆鉚釘標記站序。
+    // 站牌以一至七顆鉚釘標記站序。
     parts.push(box(navy,-sign*3.45,1.84,3,.12,1.7,.12),box(trim,-sign*3.45,2.65,3,1.4,.73,.19));
-    for(let j=0;j<=i;j++) parts.push(egg(cream,-sign*3.45+(j-i/2)*.28,2.67,3.12,.1));
+    for(let j=0;j<=i;j++) parts.push(egg(cream,-sign*3.45+(j-i/2)*.18,2.67,3.12,.075));
     for(let j=0;j<6;j++) parts.push(box(0xe29458,sign*2.7,.92,4.6+j*.46,1.69,.13,.39));
     mesh(g,parts);
     pick(g,"station-"+ids[i],0,2,3,4.3,1.8,2,()=>show(i));
@@ -110,7 +105,7 @@ export function steamRail({T,root,box,egg,cone,mesh,glow,repeat,pickGeo,pickMate
   });
 
   // 中段平交道，兩側護欄先降下，末節車通過才放行。
-  const crossing=group(rail,"crossing",0,2,32);
+  const crossing=group(rail,"crossing",0,2,radius);
   const boardwalk=[box(wood,0,-.22,0,2.5,.39,11),box(wood,0,-.22,-6,4,.4,2.4),
     box(wood,0,-.22,6,4,.4,2.4)];
   for(const k of sides) {
@@ -283,13 +278,13 @@ export function steamRail({T,root,box,egg,cone,mesh,glow,repeat,pickGeo,pickMate
     gates[1].rotation.z=-gate*1.46;
     lamps[0].visible=stop;
     lamps[1].visible=!stop;
-    // 每次綠燈的停站期間讓小旅客通過，兩個方向各走一次。
-    const leg=Math.floor(elapsed/period)%route.length;
+    // 列車離開平交道後，小旅客在綠燈期間往返。
+    const leg=state.current;
     const across = leg===2 ? ease((phase-.2)/4.4) : leg===3 ? 1 : leg===4 ? 1-ease((phase-.2)/4.4) : 0;
     walker.position.set(.23,.08+.08*Math.abs(sin(elapsed*9)),10*across-5);
     walker.rotation.y=leg===4 || leg===3 ? PI : 0;
     smokePhase+=dt*(station<0 ? .78 : .49);
-    const wind=station<0 ? (s>stops[state.next] ? -3.6 : 3.6) : .65;
+    const wind=station<0 ? 3.6 : .65;
     drift+=(wind-drift)*(1-Math.exp(-3*dt));
     for(let i=0;i<steam.length;i++) {
       const u=(smokePhase+i/steam.length)%1;
@@ -307,7 +302,7 @@ export function steamRail({T,root,box,egg,cone,mesh,glow,repeat,pickGeo,pickMate
       npc.position.set(-pierSide[i]*1.32*(1-ease(u*1.7)),1.04+.09*Math.abs(sin(phase*10))*sin(PI*u),2.38-1.86*ease((u-.35)/.65));
       npc.rotation.y=PI;
       // 下一位乘客從棧橋走來。
-      if(station===-1 && i===route[Math.floor(elapsed/period)%route.length]) {
+      if(station===-1 && i===leg) {
         npc.position.set(pierSide[i]*(2.7-4.02*ease((v-.54)/.46)),1.04,5.5-3.12*ease(v/.54));
       }
     }

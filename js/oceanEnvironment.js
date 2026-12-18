@@ -1076,7 +1076,7 @@ import { dream } from './theme.js';
       // 沿相鄰主島的角平分線分布，避開碼頭、航線和中央礁岩。
       const angle = (i + 0.5) * 360 / 7 - 90;
       // 北側留出中央礁岩名牌的空間，經典版的礁岩也較大。
-      const home = polar(angle, dream && i !== 0 ? (i === 3 ? 22 : 26) : 36.8);
+      const home = polar(angle, dream ? (i === 3 ? 22 : 26) : 36.8);
       const friend = seaFriend(whale ? "play-whale" : "play-octopus", home, i * 1.7, 2.4);
       friend.group.add(new THREE.Mesh(whale ? whaleGeo : octopusGeo, toyMaterial));
       friend.whale = whale;
