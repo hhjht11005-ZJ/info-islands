@@ -5799,6 +5799,7 @@ export function initIslandMap() {
     // 【碰撞體同步立體擴大對齊】：涵蓋 1.4 倍放大後 3 層階梯台地與高頂建築，確保 Raycaster 點擊 100% 精準拾取
     const islandHitGeo = new THREE.CylinderGeometry(12.5, 13.5, 8.0, 16);
     const islandHitMesh = new THREE.Mesh(islandHitGeo, new THREE.MeshBasicMaterial({ visible: false }));
+    islandHitMesh.userData.islandBounds = true;
     islandHitMesh.position.y = 3.6;
     islandRoot.add(islandHitMesh);
 
@@ -12601,11 +12602,14 @@ export function initIslandMap() {
       const hop = Math.abs(Math.sin(stepFreq)) * 0.09;
       const roll = Math.sin(stepFreq) * 0.14;
 
-      pt.y += hop;
+      const greet = Math.sin(Math.PI * Math.min(1, (t - (root.userData.tapped ?? -Infinity)) / 1.25));
+      pt.y += hop + 2.2 * greet;
+      pt.x -= .58 * Math.cos(bridgeYaw);
+      pt.z += .58 * Math.sin(bridgeYaw);
       root.position.copy(pt);
       bodyPivot.rotation.z = roll;
       armL.rotation.x = Math.sin(stepFreq) * 0.45;
-      armR.rotation.x = -Math.sin(stepFreq) * 0.45;
+      armR.rotation.x = -Math.sin(stepFreq) * 0.45 - greet * 2.4;
       head.rotation.x = Math.abs(Math.sin(stepFreq)) * 0.06;
       head.rotation.z = -roll * 0.35;
     });
@@ -14613,6 +14617,8 @@ export function initIslandMap() {
       : [aetherCitadelGroup, ...islandsGroup.children, mysteryReefGroup, ...npcIsletGroup.children];
     // r128 射線會穿過隱藏群組。排除尚未解封的聖殿與收起的標籤，避免擋住後方島嶼。
     const visibleHits = raycaster.intersectObjects(pickRoots, true).filter(({ object }) => {
+      // 島嶼的透明圓柱延伸到橋上，旅客只應被實體景物遮擋。
+      if (playful?.kind === "walker" && object.userData.islandBounds) return false;
       for (let node = object; node; node = node.parent) if (!node.visible) return false;
       return true;
     });
@@ -14623,8 +14629,9 @@ export function initIslandMap() {
       ? visibleHits.filter(({ object }) => object !== citadelHitMesh && object !== reefHitMesh)
       : visibleHits;
     // 海鷗飛過主島時，點擊仍可登島。海面則保留生物和船隻的互動。
-    const gullOverIsland = playful?.type === "gull" && hits.length && findIslandRecordFromHit(hits[0].object);
-    if (playful && !gullOverIsland && (!hits.length || playful.distance < hits[0].distance)) {
+    const flightOverIsland = (playful?.type === "gull" || playful?.kind === "air")
+      && hits.length && findIslandRecordFromHit(hits[0].object);
+    if (playful && !flightOverIsland && (!hits.length || playful.distance < hits[0].distance)) {
       return { type: "playful", target: playful };
     }
     const hasCitadelHit = hits.some((h) => isAetherCitadelHit(h.object));
@@ -15027,6 +15034,7 @@ export function initIslandMap() {
         scene,
         islandRecords,
         npcIslandRecords,
+        bridgeNPCs,
         ringRadius,
         isNight
       });

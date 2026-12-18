@@ -1,11 +1,12 @@
+import { createParkVisitors } from "./parkVisitors.js";
 import { dream } from './theme.js';
 /* ============================================================
  * 資訊課程島 · 四層大環境生態與視覺豐富化模組 (Ocean Environment)
  * ------------------------------------------------------------
  * 1. 水面與岸際層：礁石碎浪、外海礁石/沙洲 + 迷你松樹、2 座海蝕拱門岩
  * 2. 海上交通層：3 艘巡航特色船（木造條紋帆船 / 數據封包運輸艇 / 巨型橡皮小鴨）+ V 型尾跡、8 顆航道浮標
- * 3. 海洋生態層：5 組水下魚群剪影、3 隻章魚、3 隻小鯨魚、2 處躍水海豚生態點（含水花粒子與水花環）
- * 4. 天空包覆層：14 朵立體積雲、2 顆拼布熱氣球、9 隻盤旋海鷗、2 架數位紙飛機、1 架小直升機
+ * 3. 海洋生態層：5 組水下魚群剪影、3 隻章魚、3 隻小鯨魚、4 隻海豹、2 處躍水海豚生態點（含水花粒子與水花環）
+ * 4. 天空包覆層：14 朵立體積雲、2 顆拼布熱氣球、9 隻盤旋海鷗、2 架數位紙飛機、小直升機、滑翔機和無人機
  *
  * 效能原則：
  * - 大量重複物件一律使用 THREE.InstancedMesh 或共用 BufferGeometry + Material。
@@ -1898,7 +1899,7 @@ import { dream } from './theme.js';
       gullRightMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // 4d. 蜂蜜黃小直升機，機身、主旋翼和尾旋翼各一次繪製，不加入選島射線。
+    // 4d. 蜂蜜黃小直升機，機身、主旋翼和尾旋翼各一次繪製，點擊會升高並左右搖擺。
     const helicopter = new THREE.Group();
     helicopter.name = "honey-helicopter";
     root.add(helicopter);
@@ -1934,6 +1935,11 @@ import { dream } from './theme.js';
     ]), toyMaterial);
     tailRotor.position.set(0, 1.26, -4.42);
     helicopter.add(new THREE.Mesh(mergeParts(cabin), toyMaterial), mainRotor, tailRotor);
+
+    const visitors = createParkVisitors({
+      THREE, root, walkers: opts.bridgeNPCs || [], mergeParts, oval, bar, toyMaterial, seaFriend,
+      polar, waveY, spawnSplash, helicopter, pickGeo, pickMaterial, targets: seaTargets
+    });
 
     function updateHelicopter(t, scale) {
       helicopter.visible = scale > 0.01;
@@ -2120,7 +2126,9 @@ import { dream } from './theme.js';
         updateClouds(t);
       }
       updateBalloons(t);
-      updateHelicopter(t, THREE.MathUtils.smoothstep(viewDistance, 48, 96));
+      const flightScale = THREE.MathUtils.smoothstep(viewDistance, 48, 96);
+      updateHelicopter(t, flightScale);
+      visitors(t, flightScale);
       updateGulls(t);
       if (dream) {
         updatePlanes(t, skyScale);
@@ -2138,9 +2146,14 @@ import { dream } from './theme.js';
       root,
       update,
       pickPlayfulTarget: (raycaster) => {
-        const hit = raycaster.intersectObjects(targets, false)[0];
+        const candidates = raycaster.intersectObjects(targets, false).filter(({object}) => {
+          for (let node = object; node; node = node.parent) if (!node.visible) return false;
+          return object.name !== "play-seal" || object.parent.position.y > -1;
+        });
+        // 飛行器穿過海面夥伴或橋上旅客時，保留原本的點擊目標。
+        const hit = candidates.find(h => h.object.userData.kind !== "air") || candidates[0];
         if (!hit) return null;
-        if (hit.object.userData.play) return { type: "seaFriend", play: hit.object.userData.play, distance: hit.distance };
+        if (hit.object.userData.play) return { type: "seaFriend", kind: hit.object.userData.kind, play: hit.object.userData.play, distance: hit.distance };
         const index = hit.object.userData.playfulGullIndex;
         return Number.isInteger(index) ? { type: "gull", index, distance: hit.distance } : { type: "duck", distance: hit.distance };
       },
