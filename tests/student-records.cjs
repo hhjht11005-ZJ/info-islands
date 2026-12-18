@@ -36,8 +36,8 @@ function system() {
  if(hold && !req.action){previous=req;return {ok:true,json:async()=>({status:'ok'})}}
  const res=post(req);return {ok:true,json:async()=>structuredClone(res)}
  }});
- const files=[...read('main.js').matchAll(/import "\.\/(data\/[^"]+)"/g)].map(m=>m[1]).concat('js/completion.js','js/store.js','js/avatarGearCatalog.js','js/avatarSystem.js');
- files.unshift('js/studentStorage.js');
+ const files=['js/studentStorage.js', ...require('../tools/content-files.cjs').all,
+  'js/completion.js','js/store.js','js/avatarGearCatalog.js','js/avatarSystem.js'];
  for(const f of files) vm.runInContext(read(f).replace(/^export function /gm,'function '),ctx,{filename:f});
  const S=window.Store,A=window.AvatarSystem;
  const login=async()=>{const res=await S.login(args);assert.ok(res.ok,res.msg)};

@@ -1,3 +1,4 @@
+import { loadContent } from "./contentLoader.js";
 /* 教師戰情室（Teacher Cockpit）：多校多師登入與註冊開通 + 學生入口 QR Code + 名冊管理 + 抓漏雷達 + 3D 舞台遙控 + 高頻錯題投影 */
 import QRCode from "qrcode";
 import { loadIslandMap } from "./mapLoader.js";
@@ -7,9 +8,6 @@ import { loadIslandMap } from "./mapLoader.js";
   const LEGACY_TEACHER_SESSION_KEY = "ii:teacher_cockpit_session_v2";
   const TEACHER_SESSION_PRIMARY_KEY = "ii_teacher_session";
   const TEACHER_SESSION_KEY = "island_teacher_session";
-  for (const key of ["ii_teacher_session", "island_teacher_session", "ii:teacher_cockpit_pwd", "ii:teacher_cockpit_session_v2", "ii:teacher_session", "ii:teacher_pwd", "ii:teacher_password", "island_teacher_password"]) {
-    try { const value = sessionStorage.getItem(key); if (value && (value.includes('"password"') || !value.startsWith("{"))) sessionStorage.removeItem(key); } catch {}
-  }
   const TEACHER_SESSION_TTL_MS = 4 * 60 * 60 * 1000;
   const DIFF_LABELS = { easy: "易", medium: "中", hard: "難", single: "標準" };
   const LETTERS = "ABCDE";
@@ -1388,6 +1386,19 @@ import { loadIslandMap } from "./mapLoader.js";
     if (!cls) {
       state.wrongTop3Items = [];
       body.innerHTML = `<div class="tc-empty">📭 請先選擇班級。</div>`;
+      return;
+    }
+    // 舊版錯題可能只含題號，投影前須可查詢全部題庫。
+    const missing = window.ISLANDS.filter(i => !window.CONTENT[i.id + "-1"]?.curriculumVersion);
+    if (missing.length && state.data.wrongLogs.length) {
+      const data = state.data;
+      body.innerHTML = '<div class="tc-empty" role="status">正在載入錯題教材…</div>';
+      Promise.all(missing.map(i => loadContent(i.id))).then(() => {
+        if (data === state.data && state.activeTab === "wrong") renderMainBody();
+      }, () => {
+        if (data === state.data && state.activeTab === "wrong")
+          body.innerHTML = '<div class="tc-empty">無法載入題庫，請重新開啟錯題分頁。</div>';
+      });
       return;
     }
     const buckets = new Map();
@@ -4160,30 +4171,6 @@ import { loadIslandMap } from "./mapLoader.js";
       handleTopmostEscape();
     }
   });
-
-  /* ---- 隱藏觸發入口 1：3 秒內連續點擊左上角標題 5 下 ---- */
-  let titleClicks = [];
-  const brandEl = document.querySelector(".brand") || document.getElementById("siteTitle");
-  if (brandEl) {
-    brandEl.style.cursor = "pointer";
-    brandEl.addEventListener("click", () => {
-      const now = Date.now();
-      titleClicks = titleClicks.filter((t) => now - t <= 3000);
-      titleClicks.push(now);
-      if (titleClicks.length >= 5) {
-        titleClicks = [];
-        openTeacherCockpit();
-      }
-    });
-  }
-
-  /* ---- 隱藏觸發入口 2：網址列 ?teacher=1 ---- */
-  try {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("teacher") === "1") {
-      setTimeout(() => openTeacherCockpit(), 120);
-    }
-  } catch {}
 
   updateTeacherFloatingButton();
   if (document.readyState === "loading") {

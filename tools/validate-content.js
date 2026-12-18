@@ -2,7 +2,7 @@
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const root = path.resolve(__dirname, '..'), ctx = vm.createContext({window:{}});
 const read = file => fs.readFileSync(path.join(root,file),'utf8');
-const files = [...read('main.js').matchAll(/import "\.\/(data\/[^\"]+)"/g)].map(match => match[1]);
+const { all: files } = require('./content-files.cjs');
 for (const file of files) vm.runInContext(read(file),ctx,{filename:file});
 const {ISLANDS,CONTENT,CURRICULUM_STANDARDS} = ctx.window;
 const selected = process.argv[2] || 'all', errors = [], usedKeys = new Set(), questionIds = new Set();
