@@ -434,7 +434,7 @@ export function initIslandMap() {
   controls.screenSpacePanning = true;
   controls.minDistance = 22;
   if (dream) {   // 允許滾輪推進放大檢視微細節
-    controls.maxDistance = Math.max(200, defaultCamPos.distanceTo(defaultCamTarget) * 1.1);
+    controls.maxDistance = Math.max(300, 286 / camera.aspect);
   } else {   // 允許滾輪推進放大檢視微細節
     controls.maxDistance = 180;
   }
@@ -14629,7 +14629,7 @@ export function initIslandMap() {
       ? visibleHits.filter(({ object }) => object !== citadelHitMesh && object !== reefHitMesh)
       : visibleHits;
     // 海鷗飛過主島時，點擊仍可登島。海面則保留生物和船隻的互動。
-    const flightOverIsland = (playful?.type === "gull" || playful?.kind === "air")
+    const flightOverIsland = (playful?.type === "gull" || playful?.kind === "air" || playful?.kind === "coast")
       && hits.length && findIslandRecordFromHit(hits[0].object);
     if (playful && !flightOverIsland && (!hits.length || playful.distance < hits[0].distance)) {
       return { type: "playful", target: playful };
@@ -15226,7 +15226,7 @@ export function initIslandMap() {
     camera.aspect = w / h;
     if (dream) {
       fitPanorama(camera.aspect, h);
-      controls.maxDistance = Math.max(200, defaultCamPos.distanceTo(defaultCamTarget) * 1.1);
+      controls.maxDistance = Math.max(300, 286 / camera.aspect);
       if (cameraFocusState.active && !cameraFocusState.isFocused) {
         cameraFocusState.toCamPos.copy(defaultCamPos);
         cameraFocusState.toTarget.copy(defaultCamTarget);
@@ -18075,6 +18075,8 @@ export function initIslandMap() {
   requestAnimationFrame(() => {
     stage.classList.add("is-ready");
     document.dispatchEvent(new CustomEvent("ii:map-ready"));
+    // 先呈現可操作的主島，再於下一次繪製後開始載入遠景。
+    requestAnimationFrame(() => oceanEnv?.loadCoast?.(camera));
     resumeSceneLoop();
   });
 }

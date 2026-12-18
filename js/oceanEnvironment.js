@@ -2101,6 +2101,16 @@ import { dream } from './theme.js';
       }
     }
 
+    let coast;
+    async function loadCoast(camera) {
+      try {
+        const { makeCoast } = await import("./outerCoast.js");
+        coast = makeCoast({ THREE, root, camera, mergeParts, toyMaterial, pickGeo, pickMaterial, targets, spawnSplash });
+      } catch (error) {
+        console.warn("外海景物載入失敗", error);
+      }
+    }
+
     function update(t, viewDistance = Infinity) {
       const dt = lastT === null ? 0.016 : Math.min(0.1, Math.max(0, t - lastT));
       lastT = t;
@@ -2129,6 +2139,7 @@ import { dream } from './theme.js';
       const flightScale = THREE.MathUtils.smoothstep(viewDistance, 48, 96);
       updateHelicopter(t, flightScale);
       visitors(t, flightScale);
+      coast?.(t, nightMix, viewDistance);
       updateGulls(t);
       if (dream) {
         updatePlanes(t, skyScale);
@@ -2145,13 +2156,14 @@ import { dream } from './theme.js';
     return {
       root,
       update,
+      loadCoast,
       pickPlayfulTarget: (raycaster) => {
         const candidates = raycaster.intersectObjects(targets, false).filter(({object}) => {
           for (let node = object; node; node = node.parent) if (!node.visible) return false;
           return object.name !== "play-seal" || object.parent.position.y > -1;
         });
         // 飛行器穿過海面夥伴或橋上旅客時，保留原本的點擊目標。
-        const hit = candidates.find(h => h.object.userData.kind !== "air") || candidates[0];
+        const hit = candidates.find(h => !["air", "coast"].includes(h.object.userData.kind)) || candidates[0];
         if (!hit) return null;
         if (hit.object.userData.play) return { type: "seaFriend", kind: hit.object.userData.kind, play: hit.object.userData.play, distance: hit.distance };
         const index = hit.object.userData.playfulGullIndex;
