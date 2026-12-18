@@ -27,10 +27,13 @@ export function createParkVisitors({
       oval(color,[0,.51,0],[.52,.54,.51]),
       oval(milk,[0,.38,.24],[.4,.36,.33]),
       oval(0xff7521,[0,.6,.51],[.2,.09,.16]),
+      oval(blue,[0,.28,0],[.54,.09,.51]),
       oval(color,[0,1,-.05],[.1,.22,.1],[-.4,0,0])
     ];
     for (const s of sides) {
       parts.push(oval(ink,[.21*s,.72,.43],[.064,.09,.06]),
+        oval(milk,[.21*s,.76,.48],[.025,.03,.024]),
+        oval(0xff9782,[.32*s,.61,.38],[.08,.04,.05]),
         oval(color,[.47*s,.45,-.04],[.14,.24,.32],[.5,0,.25*s]),
         oval(0xff7928,[.21*s,.07,.05],[.16,.085,.22]));
     }
@@ -68,7 +71,9 @@ export function createParkVisitors({
     oval(red,[0,.35,.46],[1.06,.2,.97])
   ];
   for (const s of sides) {
-    sealParts.push(oval(ink,[s*.46,1.15,1.36],[.125,.16,.1]),
+    sealParts.push(bar(milk,[s*.29,.41,1.37],[.46,.11,.08]),
+      bar(ink,[s*.57,.7,1.55],[.48,.03,.036],[0,0,s*.12]),
+      oval(ink,[s*.46,1.15,1.36],[.125,.16,.1]),
       oval(milk,[s*.44,1.22,1.44],[.04,.05,.035]),
       oval(0xff8793,[s*.7,.87,1.23],[.15,.09,.08]),
       oval(0x6b9aba,[s*.98,.24,-.2],[.36,.18,.85],[0,-.64*s,0]),
@@ -76,7 +81,11 @@ export function createParkVisitors({
   }
   const seal = mesh(sealParts);
   const seals = [1,2,4,6].map((gap,i)=>{
-    const friend=seaFriend("play-seal",polar((gap+.5)*360/7-90,34),i*1.61,1.8);
+    // 南側兩隻留在鐵路內灣，避開橋下、平交道及主島標籤。
+    const home = gap===2 || gap===4
+      ? new THREE.Vector3(gap===2 ? 12 : -12,0,23)
+      : polar((gap+.5)*360/7-90,34);
+    const friend=seaFriend("play-seal",home,i*1.61,1.8);
     friend.group.add(seal.clone());
     return friend;
   });
@@ -102,16 +111,17 @@ export function createParkVisitors({
     oval(milk,[0,0,0],[.46,.49,2.9]),
     oval(ink,[0,.32,1.5],[.42,.4,1.05]),
     bar(red,[0,.51,-2.5],[.16,1.16,.85],[.28,0,0]),
+    bar(mango,[0,.44,-1.25],[.21,.18,1.24]),
     bar(milk,[0,.83,-2.54],[2.55,.14,.56])
   ];
-  const craft = [oval(mint,[0,0,0],[1.1,.69,.96]), oval(ink,[0,.07,.65],[.9,.48,.54]),
+  const craft = [bar(ink,[0,-.67,.31],[.73,.64,.7]),oval(blue,[0,-.69,.69],[.26,.26,.14]),oval(mint,[0,0,0],[1.1,.69,.96]), oval(ink,[0,.07,.65],[.9,.48,.54]),
     oval(milk,[0,-.51,0],[.83,.34,.78])];
   const propellers=[];
   for (const s of sides) {
-    sail.push(bar(milk,[2.4*s,.29,.25],[4.88,.16,1.16],[0,s*.12,s*.09]),
+    sail.push(oval(s>0?mint:red,[s*5.23,.59,-.06],[.14,.12,.18]),bar(milk,[2.4*s,.29,.25],[4.88,.16,1.16],[0,s*.12,s*.09]),
       bar(red,[4.97*s,.57,-.07],[.6,.19,1.17],[0,s*.12,s*.09]),
       bar(mango,[4.32*s,.48,0],[.34,.2,1.18],[0,s*.12,s*.09]));
-    craft.push(oval(mint,[.33*s,.13,1.15],[.105,.15,.08]),
+    craft.push(bar(ink,[s*.87,-.68,0],[.15,.64,.15]),bar(ink,[s*.87,-1,0],[.15,.14,1.38]),oval(mint,[.33*s,.13,1.15],[.105,.15,.08]),
       bar(ink,[0,.04,0],[4.2,.18,.23],[0,s*.69,0]));
     for (const d of sides) {
       craft.push(oval(mango,[s*1.6,.16,d*1.3],[.37,.32,.37]));
