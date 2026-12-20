@@ -2108,7 +2108,7 @@ import { dream } from './theme.js';
     async function loadCoast(camera) {
       try {
         const { makeCoast } = await import("./outerCoast.js");
-        coast = makeCoast({ THREE, root, camera, mergeParts, toyMaterial, pickGeo, pickMaterial, targets, spawnSplash });
+        coast = makeCoast({ THREE, root, camera, mergeParts, toyMaterial, pickGeo, pickMaterial, targets, spawnSplash, islandRecords });
       } catch (error) {
         console.warn("外海景物載入失敗", error);
       }
@@ -2166,7 +2166,8 @@ import { dream } from './theme.js';
           return object.name !== "play-seal" || object.parent.position.y > -1;
         });
         // 飛行器穿過海面夥伴或橋上旅客時，保留原本的點擊目標。
-        const hit = candidates.find(h => !["air", "coast", "rail"].includes(h.object.userData.kind)) || candidates[0];
+        const hit = candidates.find(h => !["air", "coast", "rail", "holiday"].includes(h.object.userData.kind))
+          || candidates.find(h => h.object.userData.kind !== "holiday") || candidates[0];
         if (!hit) return null;
         if (hit.object.userData.play) return { type: "seaFriend", kind: hit.object.userData.kind, play: hit.object.userData.play, distance: hit.distance };
         const index = hit.object.userData.playfulGullIndex;

@@ -14641,7 +14641,7 @@ export function initIslandMap() {
       ? visibleHits.filter(({ object }) => object !== citadelHitMesh && object !== reefHitMesh)
       : visibleHits;
     // 海鷗飛過主島時，點擊仍可登島。海面則保留生物和船隻的互動。
-    const flightOverIsland = (playful?.type === "gull" || playful?.kind === "air" || playful?.kind === "coast")
+    const flightOverIsland = (playful?.type === "gull" || playful?.kind === "air" || playful?.kind === "coast" || playful?.kind === "holiday")
       && hits.length && findIslandRecordFromHit(hits[0].object);
     if (playful && !flightOverIsland && (!hits.length || playful.distance < hits[0].distance)) {
       return { type: "playful", target: playful };

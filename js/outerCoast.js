@@ -1,6 +1,7 @@
+import { christmas } from "./christmas.js";
 import { steamRail } from "./steamRail.js";
 // 每次只建置一小組模型。靜態零件合併為單一網格，不另開動畫迴圈。
-export function makeCoast({ THREE:T, root, camera, mergeParts, toyMaterial, pickGeo, pickMaterial, targets, spawnSplash }) {
+export function makeCoast({ THREE:T, root, camera, mergeParts, toyMaterial, pickGeo, pickMaterial, targets, spawnSplash, islandRecords }) {
   const coast = new T.Group();
   coast.name = "outer-coast";
   root.add(coast);
@@ -332,6 +333,8 @@ export function makeCoast({ THREE:T, root, camera, mergeParts, toyMaterial, pick
     ]),0,0,0,glow);
   });
 
+  const updateChristmas=christmas({T,root,camera,jobs,box,egg,cone,mesh,mergeParts,toyMaterial,
+    repeat,pickGeo,pickMaterial,targets,islandRecords,small,reduced});
   let previous=-1;
   const idle=fn=>window.requestIdleCallback ? requestIdleCallback(fn,{timeout:250}) : setTimeout(fn,32);
   function build(deadline) {
@@ -355,6 +358,7 @@ export function makeCoast({ THREE:T, root, camera, mergeParts, toyMaterial, pick
     coast.visible=!farFromCoast;
     if (t-previous < 1/(small?24:40)) return;
     updateRail?.(Math.min(.5,t-previous));
+    updateChristmas(t,night,dist);
     previous=t;
     time=t;
     if (!farFromCoast) for (const update of actors) update(t,night,dist);
