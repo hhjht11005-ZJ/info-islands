@@ -92,6 +92,16 @@
   let lastBootTeacherKey = null;
   let inflightBoot = null;
   let inflightBootTeacherKey = null;
+  let configRevision = 0;
+
+  // 教師儲存成功後，同步同一教師的啟動資料，避免較早送出的讀取蓋回舊設定。
+  function rememberTeacherConfig(teacherId, config) {
+    if (teacherId !== getTeacherId() || !config) return;
+    configRevision++;
+    saveCachedConfig(teacherId, config);
+    if (lastBootTeacherKey === teacherId && lastGasBoot) lastGasBoot.config = config;
+    if (lastSnapshotTeacherKey === teacherId && lastGasSnapshot) lastGasSnapshot.config = config;
+  }
 
   function applyTeacherDirectoryUpdate(teachersList, serverTeacher, tid) {
     if (Array.isArray(teachersList)) {
@@ -937,6 +947,7 @@
     qs.set("cb", String(Date.now()));
     const reqUrl = `${lbUrl}?${qs.toString()}`;
 
+    const startedAtRevision = configRevision;
     inflightBootTeacherKey = tid;
     const run = (async () => {
       try {
@@ -947,6 +958,7 @@
           throw new Error((json && json.message) || "GAS Boot 回應格式錯誤");
         }
         if (tid !== getTeacherId()) return null;
+        if (startedAtRevision !== configRevision) json.config = getCachedConfig(tid);
         const serverTeacher = (json.currentTeacher && typeof json.currentTeacher === "object")
           ? json.currentTeacher
           : ((json.teacherInfo && typeof json.teacherInfo === "object") ? json.teacherInfo : null);
@@ -989,6 +1001,7 @@
     qs.set("cb", String(Date.now()));
     const reqUrl = `${lbUrl}?${qs.toString()}`;
 
+    const startedAtRevision = configRevision;
     inflightTeacherKey = tid;
     const run = (async () => {
       try {
@@ -999,6 +1012,7 @@
           throw new Error((json && json.message) || "GAS 回應格式錯誤");
         }
         if (tid !== getTeacherId()) return null;
+        if (startedAtRevision !== configRevision) json.config = getCachedConfig(tid);
         const serverTeacher = (json.currentTeacher && typeof json.currentTeacher === "object")
           ? json.currentTeacher
           : ((json.teacherInfo && typeof json.teacherInfo === "object") ? json.teacherInfo : null);
@@ -1359,6 +1373,7 @@
     getTeachersList: () => cachedTeachersList.slice(),
     getCachedConfig,
     saveCachedConfig,
+    rememberTeacherConfig,
     fetchGasBoot,
     fetchGasSnapshot,
     profile: (() => { const p = ls.get(PROFILE, null); return p?.studentToken && p.teacherId === getTeacherId() ? p : null; })(),

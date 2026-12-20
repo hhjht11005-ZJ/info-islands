@@ -89,17 +89,12 @@ export function steamRail({T,root,box,egg,cone,mesh,glow,repeat,pickGeo,pickMate
       box(trim,0,3.39,3.94,4,.22,1.05),box(navy,0,3.15,3.94,3.8,.26,.92),
       box(wood,0,1.47,3.67,2.5,.2,.5),box(wood,0,1.82,3.98,2.5,.58,.13)];
     for(const k of sides) {
-      parts.push(box(white,k*1.68,2.09,3.9,.21,2.35,.21),
-        ...[0,1,2,3].map(j=>box(red,k*1.68,1.29+j*.5,3.9,.23,.24,.23)),box(brass,k*1.68,2.92,3.42,.23,.26,.26),
+      parts.push(box(navy,k*1.68,2.09,3.9,.17,2.35,.17),box(brass,k*1.68,2.92,3.42,.23,.26,.26),
         box(navy,k*3.4,-.77,3,.48,2.6,1.4),box(wood,k*.91,1.25,3.67,.17,.46,.34),
         box(wood,sign*2.7+k*.87,1.4,5.74,.09,.1,3.2));
       for(const z of [4.4,6.9]) parts.push(box(wood,sign*2.7+k*.87,1.12,z,.1,.64,.1));
     }
     for(let j=-2;j<=2;j++) parts.push(box(cream,j*.8,3.52,3.94,.39,.06,1.05));
-    // 棚頂積雪、金鈴及冬青緞帶。
-    parts.push(box(white,0,3.61,3.94,4.11,.16,1.19),
-      ...sides.map(k=>box(red,k*.33,3.93,3.78,.71,.51,.44,[0,0,k*.39])),
-      cone(brass,0,3.71,3.42,.16,.32,.52));
     // 站牌以一至七顆鉚釘標記站序。
     parts.push(box(navy,-sign*3.45,1.84,3,.12,1.7,.12),box(trim,-sign*3.45,2.65,3,1.4,.73,.19));
     for(let j=0;j<=i;j++) parts.push(egg(cream,-sign*3.45+(j-i/2)*.18,2.67,3.12,.075));
@@ -146,10 +141,7 @@ export function steamRail({T,root,box,egg,cone,mesh,glow,repeat,pickGeo,pickMate
     ...sides.flatMap(k=>[box(cream,-1.7,2.24,k*.884,1.08,.93,.06),
       box(glass,-1.7,2.25,k*.93,.88,.72,.06),box(brass,.56,1.57,k*.77,3.19,.1,.1)]),
     ...[-2,-1,0,1,2].map(i=>box(brass,2.66,.61,i*.37,.15,.68,.09,[0,0,.42]))]);
-  // 車頭花圈與燈共用一次繪製。
-  mesh(engine,[egg(0xfff593,2.36,2.48,0,.24),
-    ...repeat(12,(a,i)=>egg(i%3?0x00783c:0xdb0006,2.52,1.75+.56*cos(a),.56*sin(a),.18)),
-    ...sides.map(k=>box(0xff0000,2.67,1.25,k*.19,.18,.26,.37,[k*.45,0,0]))],0,0,0,glow);
+  mesh(engine,[egg(0xfff593,2.36,2.48,0,.24)],0,0,0,glow);
   const doors=[];
   for(const car of [coach,rear]) {
     const paint=car===coach?mint:blue;
@@ -160,14 +152,6 @@ export function steamRail({T,root,box,egg,cone,mesh,glow,repeat,pickGeo,pickMate
       parts.push(box(brass,0,1.38,k*.94,4.61,.09,.08));
       for(const x of [-1.83,-.96,.96,1.83]) parts.push(box(navy,x,2.08,k*.91,.72,.78,.07),
         egg(cream,x,2,k*.95,.26,.26,.14),egg(black,x+.08,2.03,k*1.09,.045));
-    }
-    parts.push(box(white,0,2.94,0,4.81,.11,1.89));
-    if(car===rear) {
-      for(const j of [-1,0,1]) {
-        const x=j*1.27, h=j===0?1.25:.89;
-        parts.push(box([red,mint,blue][j+1],x,3+h/2,0,1.16,h,1.18),
-          box(brass,x,3+h/2,0,1.19,h+.05,.19),box(brass,x,3+h/2,0,.19,h+.05,1.21));
-      }
     }
     mesh(car,parts);
     doors.push(mesh(car,[box(paint,0,0,0,.98,1.64,.07),box(glass,0,.32,.05,.62,.65,.04),box(brass,.34,0,.05,.08,.22,.04)],0,1.78,1));

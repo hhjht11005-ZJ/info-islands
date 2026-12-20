@@ -101,7 +101,7 @@ function lights(T,parent,positions,colors,size,uniforms) {
   return points;
 }
 
-export function christmas({T,root,camera,jobs,box,egg,cone,mesh,mergeParts,toyMaterial,repeat,
+export function christmas({T,root,mount,glow,camera,jobs,box,egg,cone,mesh,mergeParts,toyMaterial,repeat,
                            pickGeo,pickMaterial,targets,islandRecords,small,reduced}) {
   const park=new T.Group();
   park.name="christmas";
@@ -154,6 +154,34 @@ export function christmas({T,root,camera,jobs,box,egg,cone,mesh,mergeParts,toyMa
       ...repeat(5,(a,i)=>egg(ice,5.25*cos(a),.1,5.25*sin(a),.64,.32,.48))]);
     return base;
   }
+  // 所有火車與月台配件掛在獨立群組，切換時不重建行車狀態或車票。
+  jobs.push(()=>{
+    const rail=root.parent.getObjectByName("steam-rail");
+    if(!rail) return;
+    const trim=[];
+    for(const k of sides) {
+      trim.push(box(snow,k*1.68,2.09,3.9,.22,2.35,.22),
+        ...[0,1,2,3].map(j=>box(red,k*1.68,1.29+j*.5,3.9,.24,.24,.24)),
+        box(red,k*.33,3.93,3.78,.71,.51,.44,[0,0,k*.39]));
+    }
+    trim.push(box(snow,0,3.61,3.94,4.11,.16,1.19),cone(gold,0,3.71,3.42,.16,.32,.52));
+    const canopy=new T.Mesh(mergeParts(trim),toyMaterial);
+    for(const rec of islandRecords) {
+      const station=rail.getObjectByName("platform-"+rec.id);
+      if(station) mount(station).add(canopy.clone());
+    }
+    mesh(mount(rail.getObjectByName("locomotive")),[
+      ...repeat(12,(a,i)=>egg(i%3?pine:red,2.52,1.75+.56*cos(a),.56*sin(a),.18)),
+      ...sides.map(k=>box(red,2.67,1.25,k*.19,.18,.26,.37,[k*.45,0,0]))],0,0,0,glow);
+    for(const name of ["train","mail-coach"]) {
+      const parts=[box(snow,0,2.94,0,4.81,.11,1.89)];
+      if(name==="mail-coach") {
+        for(const j of [-1,0,1]) parts.push(...gift(j*1.27,3,0,j===0?1.23:1.03,[red,mint,0x2382d4][j+1]));
+      }
+      mesh(mount(rail.getObjectByName(name)),parts);
+    }
+  });
+
   jobs.push(()=>{
     const base=floe(-21.6,7);
     const tree=group(base,"christmas-tree",0,1.35,0);

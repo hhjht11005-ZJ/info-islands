@@ -1,3 +1,4 @@
+import { seasonId } from "./mapSeasons.js";
 /* 雲端動態公告與任務派發：啟動自動同步 GAS config + 右下角動森風格「今日任務公告」卡片 */
 (() => {
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({
@@ -26,6 +27,7 @@
     targetIsland: "",
     taskLinkTitle: "",
     taskLinkUrl: "",
+    mapSeason: "standard",
     unlockCitadel: false
   };
   let isCollapsed = false;
@@ -68,6 +70,7 @@
       targetIsland: String(src.targetIsland || "").trim(),
       taskLinkTitle: String(src.taskLinkTitle || "").trim(),
       taskLinkUrl: String(src.taskLinkUrl || "").trim(),
+      mapSeason: seasonId(src.mapSeason),
       unlockCitadel
     };
   }
@@ -102,17 +105,23 @@
     }
   }
 
+  let version = 0;
+  let lastSync = Date.now();
+  let teacherView = false;
   function setConfig(raw) {
+    version++;
     currentConfig = normalizeConfig(raw);
     renderCard();
     document.dispatchEvent(new CustomEvent("ii:config-updated", { detail: { ...currentConfig } }));
   }
 
   async function fetchNow({ force = false } = {}) {
+    const before = version;
     if (window.Store && typeof window.Store.fetchGasBoot === "function") {
       try {
         const json = await window.Store.fetchGasBoot(undefined, { force });
-        if (json && json.status === "ok" && json.config) {
+        if (before === version && json && json.status === "ok" && json.config) {
+          lastSync = Date.now();
           setConfig(json.config);
         }
       } catch (e) {
@@ -130,7 +139,8 @@
       const res = await fetch(`${url}?${qs.toString()}`, { cache: "no-store" });
       if (!res.ok) return currentConfig;
       const json = await res.json();
-      if (json && json.status === "ok" && json.config) {
+      if (before === version && json && json.status === "ok" && json.config) {
+        lastSync = Date.now();
         setConfig(json.config);
       }
     } catch (e) {
@@ -141,14 +151,24 @@
 
   document.addEventListener("ii:gas-snapshot", (e) => {
     const snap = e && e.detail && e.detail.snapshot;
-    if (e.detail.teacherId !== window.Store?.getTeacherId()) return;
+    if (teacherView || e.detail.teacherId !== window.Store?.getTeacherId()) return;
     if (snap && snap.status === "ok" && snap.config) {
-      currentConfig = normalizeConfig(snap.config);
-      renderCard();
-      document.dispatchEvent(new CustomEvent("ii:config-updated", { detail: { ...currentConfig } }));
+      lastSync = Date.now();
+      setConfig(snap.config);
     }
   });
+  // 學生久候於登入頁或使用共用電腦時，背景更新設定，不阻塞登入。
+  document.addEventListener("ii:login", () => {
+    if (teacherView) {
+      teacherView = false;
+      setConfig(window.Store?.getCachedConfig() || {});
+      lastSync = 0;
+    }
+    if (Date.now() - lastSync > 60000) void fetchNow({ force: true });
+  });
   document.addEventListener("ii:teacher-changed", () => {
+    teacherView = false;
+    lastSync = Date.now();
     const cached = window.Store && typeof window.Store.getCachedConfig === "function"
       ? window.Store.getCachedConfig()
       : null;
@@ -162,7 +182,10 @@
 
   window.CloudConfig = {
     get: () => ({ ...currentConfig }),
-    set: setConfig,
+    set: (raw, teacherId) => {
+      teacherView = teacherId !== undefined && teacherId !== window.Store?.getTeacherId();
+      setConfig(raw);
+    },
     fetchNow: () => fetchNow({ force: true }),
     sanitizeUrl,
     getLocalCitadelOverride,
