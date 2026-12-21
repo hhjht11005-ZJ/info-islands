@@ -939,7 +939,9 @@
       if (Date.now() >= deadline) return { status: "busy", message: "登入人數較多，請稍候再試" };
       try {
         const result = await postGasJson(url, payload, Math.min(GAS_LOGIN_TIMEOUT_MS, deadline - Date.now()));
-        if (result?.status !== "busy") return result;
+        const lockTimedOut = result?.status === "error" &&
+          /Lock timeout: another process was holding the lock for too long/i.test(String(result.message || result.error || ""));
+        if (result?.status !== "busy" && !lockTimedOut) return result;
       } catch (error) {
         if (Date.now() >= deadline) throw error;
         // 回覆遺失時可安全以同一驗證碼重試，後端重新檢查既有帳號。

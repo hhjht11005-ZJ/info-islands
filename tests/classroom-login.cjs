@@ -40,7 +40,9 @@ async function run() {
     if(data.action==='student_login') {
       const key=String(data.seat);
       const n=(attempts.get(key)||0)+1; attempts.set(key,n);
-      if(n===1) return {status:'busy'};
+      if(n===1) return Number(key)%2
+        ? {status:'busy'}
+        : {status:'error',message:'伺服器錯誤:Exception: Lock timeout: another process was holding the lock for too long.'};
     }
     return original(data);
   };
@@ -51,6 +53,6 @@ async function run() {
   assert([...attempts.values()].every(n=>n===2));
   assert.equal(clients.ss.getSheetByName('Leaderboard').getLastRow(),31);
   assert.equal(new Set(browsers.map(b=>b.S.profile.studentToken)).size,30);
-  console.log('PASS 30 independent browsers logging in together recover from busy without duplicate students');
+  console.log('PASS 30 independent browsers logging in together recover from busy or legacy lock timeout without duplicate students');
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
