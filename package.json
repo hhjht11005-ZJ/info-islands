@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test": "node tests/student-records.cjs && node tests/avatar-sync.cjs && node tests/account-security.cjs && node tests/login-performance.cjs && node tests/animation-lessons.cjs && node tests/island-games.cjs && node tests/steam-rail.cjs && node tests/map-seasons.cjs && node tests/season-music.cjs && node tests/lazy-curriculum.cjs && node tools/validate-content.js all",
+    "test": "node tests/student-records.cjs && node tests/avatar-sync.cjs && node tests/account-security.cjs && node tests/login-performance.cjs && node tests/classroom-login.cjs && node tests/animation-lessons.cjs && node tests/island-games.cjs && node tests/steam-rail.cjs && node tests/map-seasons.cjs && node tests/season-music.cjs && node tests/lazy-curriculum.cjs && node tools/validate-content.js all",
+    "test:load": "node tests/classroom-load.cjs",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview"
