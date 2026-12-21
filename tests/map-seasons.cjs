@@ -16,6 +16,7 @@ async function run() {
   const moduleFrom = async path => import('data:text/javascript;base64,'+readFileSync(path).toString('base64'));
   const {mapSeasons,seasonId} = await moduleFrom('js/mapSeasons.js');
   assert.deepEqual(Array.from(gas.MAP_SEASONS),Object.keys(mapSeasons));
+  assert.deepEqual(Array.from(gas.buildTeacherDashboardPayload_(teacherSs('A'),{},false).supportedMapSeasons),Object.keys(mapSeasons));
   assert.equal(seasonId('__proto__'),'standard');
   assert.equal(seasonId(null),'standard');
   assert.equal(init('A').mapSeason,'standard');
@@ -23,10 +24,12 @@ async function run() {
   const previous = init('A');
   assert.equal(save({mapSeason:'christmas'}).status,'ok');
   assert.deepEqual(init('A'),{...previous,mapSeason:'christmas'});
+  assert.equal(save({mapSeason:'lunarNewYear'}).status,'ok');
+  assert.deepEqual(init('A'),{...previous,mapSeason:'lunarNewYear'});
   assert.equal(init('B').mapSeason,'standard');
   assert.equal(save({mapSeason:'not-supported'}).status,'error');
-  assert.equal(save({announcement:'更新公告'}).config.mapSeason,'christmas');
-  assert.equal(save({unlockCitadel:false}).config.mapSeason,'christmas');
+  assert.equal(save({announcement:'更新公告'}).config.mapSeason,'lunarNewYear');
+  assert.equal(save({unlockCitadel:false}).config.mapSeason,'lunarNewYear');
   assert.equal(save({mapSeason:'standard'}).status,'ok');
   assert.equal(init('A').mapSeason,'standard');
   gas.authenticateTeacher_ = () => ({ok:false});
