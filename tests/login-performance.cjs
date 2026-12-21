@@ -5,6 +5,7 @@ const { gas, ss, realAuthenticateTeacher } = system();
 const sheet = name => ss.getSheetByName(name);
 let locked = false;
 gas.LockService = { getScriptLock: () => ({
+  tryLock() { if (locked) return false; locked = true; return true; },
   waitLock() { assert.equal(locked, false); locked = true; },
   releaseLock() { locked = false; }
 }) };

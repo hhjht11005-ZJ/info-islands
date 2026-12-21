@@ -6,7 +6,7 @@
   const LEGACY_TEACHER_META_KEY = "ii:teacher_meta_v1", LEGACY_TEACHERS_LIST_KEY = "ii:teachers_list_v1";
   const GAS_TIMEOUT_MS = 10000;
   const GAS_BOOT_TIMEOUT_MS = 8000;
-  const GAS_LOGIN_TIMEOUT_MS = 8000;
+  const GAS_LOGIN_TIMEOUT_MS = 30000;
   const newAvatarWriter = () => window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const avatarConflicts = new Map();
   const avatarIdentity = p => `${p.teacherId || ""}:${p.className || p.cls}:${Number(p.seat)}`;
@@ -930,6 +930,28 @@
     return data;
   }
 
+  // 全班登入時採有期限的隨機退避，避免每個瀏覽器同時重新搶鎖。
+  async function postStudentLogin(url, payload, teacherId) {
+    const deadline = Date.now() + 120000;
+    let attempt = 0;
+    while (true) {
+      if (teacherId !== getTeacherId()) throw new Error("教師已切換，請重新登入");
+      if (Date.now() >= deadline) return { status: "busy", message: "登入人數較多，請稍候再試" };
+      try {
+        const result = await postGasJson(url, payload, Math.min(GAS_LOGIN_TIMEOUT_MS, deadline - Date.now()));
+        if (result?.status !== "busy") return result;
+      } catch (error) {
+        if (Date.now() >= deadline) throw error;
+        // 回覆遺失時可安全以同一驗證碼重試，後端重新檢查既有帳號。
+        if (error.name !== "AbortError" && !(error instanceof TypeError) &&
+            !/^伺服器回應 (429|502|503|504)$/.test(error.message)) throw error;
+      }
+      if (Date.now() >= deadline) return { status: "busy", message: "登入人數較多，請稍候再試" };
+      attempt++;
+      await new Promise(resolve => setTimeout(resolve, Math.min(deadline - Date.now(), 800 + Math.random() * Math.min(6000, 1200 * attempt))));
+    }
+  }
+
   async function fetchGasBoot(explicitTeacherId, { force = false } = {}) {
     const lbUrl = getLeaderboardUrl();
     if (!lbUrl) return null;
@@ -1414,14 +1436,14 @@
             isConfirmSetup: !!isConfirmSetup
           };
           if (tid) loginPayload.teacherId = tid;
-          loginRes = await postGasJson(lbUrl, loginPayload, GAS_LOGIN_TIMEOUT_MS);
+          loginRes = await postStudentLogin(lbUrl, loginPayload, tid);
           if (tid !== getTeacherId()) return { ok: false, msg: "教師已切換，請重新登入" };
         } catch (e) {
           if (e && e.name === "AbortError") {
             return {
               ok: false,
               status: "timeout",
-              msg: "⏳ 雲端伺服器回應逾時（超過 8 秒），請確認網路連線後再點擊一次重試！"
+              msg: "⏳ 雲端登入仍忙碌，請稍候再試。"
             };
           }
           return { ok: false, status: "network_error", msg: "無法連線至雲端驗證伺服器：" + e.message };
@@ -1470,7 +1492,7 @@
           if (!r.ok) return { ok: false, msg: r.error || "登入失敗" };
         } catch (e) {
           if (e && e.name === "AbortError") {
-            return { ok: false, status: "timeout", msg: "⏳ 成績伺服器回應逾時（超過 8 秒），請稍候重試！" };
+            return { ok: false, status: "timeout", msg: "⏳ 成績伺服器回應逾時，請稍候重試！" };
           }
           return { ok: false, msg: "無法連線到成績伺服器:" + e.message };
         }

@@ -115,9 +115,11 @@ function doGet(e) {
   }
 }
 
-function withWriteLock_(run) {
+function withWriteLock_(run, quick) {
   var lock = LockService.getScriptLock();
-  lock.waitLock(25000);
+  if (quick) {
+    if (!lock.tryLock(200)) return { status: "busy", message: "多人同時登入，正在安排重試" };
+  } else lock.waitLock(25000);
   try {
     return run();
   } finally {
@@ -134,7 +136,10 @@ function doPost(e) {
       out = dispatchPost_(req);
     } else if (req.action === "student_login") {
       var context = resolveStudentContext_(req);
-      out = withWriteLock_(function () { return studentLogin_(req, context); });
+      context.deferHistory = true;
+      out = withWriteLock_(function () { return studentLogin_(req, context); }, true);
+      // 作答紀錄在身分驗證成功及釋放寫入鎖後讀取，不佔用下一位學生的時段。
+      if (out.status === "ok") out.student.quizEvents = quizHistory_(context.targetSs, out.student.className, out.student.seat, null, true);
     } else {
       out = withWriteLock_(function () { return dispatchPost_(req); });
     }
@@ -696,9 +701,8 @@ function studentLogin_(req, context) {
 
     if (hit) {
       var rowName = officialRosterName || String(hit.row[4] || "").trim() || canonicalName;
-      lbSh.getRange(hit.rowNum, 5).setValue(rowName);
-      lbSh.getRange(hit.rowNum, 8).setValue(ts);
-      lbSh.getRange(hit.rowNum, 9).setNumberFormat("@").setValue(hashStudentPin_(pinCode));
+      lbSh.getRange(hit.rowNum, 9).setNumberFormat("@");
+      lbSh.getRange(hit.rowNum, 5, 1, 5).setValues([[rowName, hit.row[5], hit.row[6], ts, hashStudentPin_(pinCode)]]);
     } else {
       var nextLbRow = lbSh.getLastRow() + 1;
       lbSh.getRange(nextLbRow, 9).setNumberFormat("@");
@@ -723,7 +727,7 @@ function studentLogin_(req, context) {
         crownCount: hit ? (Number(hit.row[6]) || 0) : 0,
         avatar: avatarObj,
         progress: progressArr,
-        quizEvents: quizHistory_(ss, className, seat)
+        quizEvents: ctx.deferHistory ? [] : quizHistory_(ss, className, seat)
       }
     };
   }
@@ -737,7 +741,7 @@ function studentLogin_(req, context) {
   }
 
   // 先完成查詢，再集中更新登入時間與舊版驗證碼，減少讀寫交錯。
-  var history = quizHistory_(ss, className, seat);
+  var history = ctx.deferHistory ? [] : quizHistory_(ss, className, seat);
   var token = studentAccess_(ss, studentKey, true);
   // 驗證成功 -> 回傳雲端外觀與過關進度
   var savedName = officialRosterName || String(hit.row[4] || "").trim() || canonicalName;
@@ -769,8 +773,9 @@ function studentLogin_(req, context) {
 }
 
 /* 每次測驗獨立保存，避免登入時推算分數。 */
-function quizHistory_(ss, className, seat, events) {
-  var sh = sheetOn_(ss, "QuizHistory", ["班級", "座號", "紀錄編號", "作答(JSON)"]);
+function quizHistory_(ss, className, seat, events, readOnly) {
+  if (readOnly && !ss.getSheetByName("QuizHistory")) return [];
+  var sh = readOnly ? ss.getSheetByName("QuizHistory") : sheetOn_(ss, "QuizHistory", ["班級", "座號", "紀錄編號", "作答(JSON)"]);
   // 登入時只取個人的作答。大型試算表先讀班級與座號，再批次讀取涵蓋該生的區間。
   // 每段都核對班級與座號，保留相同座號、不同班級及交錯作答的隔離。
   if (!Array.isArray(events) || !events.length) {
