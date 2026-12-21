@@ -2,11 +2,11 @@ import { mapSeasons, seasonId } from "./mapSeasons.js";
 import { scores } from "./seasonScores.js";
 
 /**
- * 資訊課程島 — 輕量音訊與背景音樂控制器 (Web Audio API 合成，支援離線與即時互動)
+ * 資訊課程島 — 輕量音訊與背景音樂控制器 (Web Audio API 播放與即時合成)
  * ---------------------------------------------------------------
  * 功能：
  * 1. 右上角音訊開關圖示 (#audioToggleBtn) 狀態管理與靜音切換
- * 2. 學生登入後跟隨地圖播放配樂，切換布置不改變音效或靜音狀態
+ * 2. 學生登入後跟隨地圖節慶與日夜模式播放配樂，切換布置不改變音效或靜音狀態
  * 3. 島嶼等級提升時播放清脆升級音效 (playLevelUp)
  * 4. 7 座島滿分、中央聖殿島升起時播放盛大慶祝號角與和弦音效 (playSanctuaryFanfare)
  */
@@ -23,8 +23,16 @@ import { scores } from "./seasonScores.js";
   let bgmPlaying = false;
   let stepIndex = 0;
   let season = "standard";
+  let isNight = window.__island3D?.isNight?.() ?? false;
   let musicGain = null;
   let nextTime = 0;
+  let recording = null;
+  const recordings = new Map();
+
+  function currentScore() {
+    const score = scores[season];
+    return isNight && score?.night ? score.night : score;
+  }
 
   // 動森風溫暖五聲音階與七和弦進行 (C Major9 -> F Major7 -> A Minor7 -> G13)
   const CHORD_PROGRESSION = [
@@ -154,11 +162,47 @@ import { scores } from "./seasonScores.js";
     const now = ctx.currentTime;
     if (nextTime > now + .16) return;
     if (nextTime < now) nextTime = now + .03;
-    const score = scores[season];
+    const score = currentScore();
     if (score) score.play(stepIndex, nextTime, tone);
     else playIslandStep(nextTime);
     stepIndex++;
     nextTime += score?.step ?? .35;
+  }
+
+  function startSynth() {
+    musicGain.gain.value = currentScore() ? 1.75 : 1;
+    stepIndex = 0;
+    scheduleBgmTick();
+    bgmTimer = setInterval(scheduleBgmTick, 100);
+  }
+
+  // 僅在實際播放時下載。共用進行中的請求，快速切換時不重複下載或解碼。
+  async function loadRecording(url) {
+    const response = await fetch(url, { priority: "low", signal: AbortSignal.timeout?.(10000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return ctx.decodeAudioData(await response.arrayBuffer());
+  }
+
+  async function playRecording(url, output) {
+    if (!recordings.has(url)) recordings.set(url, loadRecording(url));
+    const pending = recordings.get(url);
+    try {
+      const buffer = await pending;
+      // 日夜、節慶、靜音或登入狀態已改變時，舊請求不得啟動音樂。
+      if (musicGain !== output) return;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.connect(output);
+      output.gain.value = .45;
+      source.start(Math.max(nextTime, ctx.currentTime));
+      recording = source;
+    } catch (error) {
+      if (recordings.get(url) === pending) recordings.delete(url);
+      if (musicGain !== output) return;
+      console.warn("聖誕音檔載入失敗，改用合成旋律", error);
+      startSynth();
+    }
   }
 
   function resetMusic() {
@@ -167,18 +211,19 @@ import { scores } from "./seasonScores.js";
     if (musicGain) {
       // 已排程的尾音也經過同一個音量節點，升級等音效仍走主輸出。
       musicGain.gain.setValueAtTime(musicGain.gain.value, ctx.currentTime);
-      musicGain.gain.linearRampToValueAtTime(0, ctx.currentTime + .04);
+      const end = ctx.currentTime + .08;
+      musicGain.gain.linearRampToValueAtTime(0, end);
+      recording?.stop(end);
+      recording = null;
       musicGain = null;
     }
     if (!bgmPlaying || isMuted || !ctx) return;
     musicGain = ctx.createGain();
-    // 鐘琴與撥弦衰減較快，補足與海島長音的音量差。
-    musicGain.gain.value = scores[season] ? 1.75 : 1;
     musicGain.connect(masterGain);
-    stepIndex = 0;
-    nextTime = ctx.currentTime + .05;
-    scheduleBgmTick();
-    bgmTimer = setInterval(scheduleBgmTick, 100);
+    nextTime = ctx.currentTime + .09;
+    const url = currentScore()?.url;
+    if (url) void playRecording(url, musicGain);
+    else startSynth();
   }
 
   function startBGM() {
@@ -202,7 +247,18 @@ import { scores } from "./seasonScores.js";
     updateToggleUI();
   }
   document.addEventListener("ii:config-updated", e => syncSeason(e.detail));
-  document.addEventListener("ii:logout", stopBGM);
+  document.addEventListener("ii:day-night-changed", e => {
+    const next = e.detail.isNight;
+    if (next === isNight) return;
+    isNight = next;
+    if (!scores[season]?.night) return;
+    resetMusic();
+    updateToggleUI();
+  });
+  document.addEventListener("ii:logout", () => {
+    stopBGM();
+    recordings.clear();
+  });
 
   /** 島嶼等級提升音效：清脆上行琶音 + 閃亮泛音 */
   function playLevelUp() {
@@ -277,11 +333,13 @@ import { scores } from "./seasonScores.js";
     if (!btn) return;
     btn.classList.toggle("is-muted", isMuted);
     btn.setAttribute("aria-pressed", String(!isMuted));
-    btn.title = mapSeasons[season].music + (isMuted ? " · 點擊開啟背景音樂與音效" : " · 點擊切換為靜音");
+    const { music, nightMusic } = mapSeasons[season];
+    const title = isNight && nightMusic ? nightMusic : music;
+    btn.title = title + (isMuted ? " · 點擊開啟背景音樂與音效" : " · 點擊切換為靜音");
     btn.setAttribute("aria-label", btn.title);
     btn.innerHTML = isMuted
       ? `<span class="audio-ico">🔇</span><span class="audio-txt">音效關閉</span>`
-      : `<span class="audio-ico">🔊</span><span class="audio-txt">音樂播放中</span>`;
+      : `<span class="audio-ico">🔊</span><span class="audio-txt">${nightMusic ? title : "音樂播放中"}</span>`;
   }
 
   function initAudioUI() {
