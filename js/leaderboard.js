@@ -714,7 +714,7 @@
     renderChaseBanner(data);
   }
 
-  async function fetchLeaderboardFromGAS(grade) {
+  async function fetchLeaderboardFromGAS(grade, { force = false } = {}) {
     const seq = ++fetchSeq;
     remoteStatus = "loading";
     if (wrap.classList.contains("show")) render();
@@ -723,7 +723,7 @@
     if (window.Store && typeof window.Store.flushLeaderboardPending === "function") {
       window.Store.flushLeaderboardPending().then((flushed) => {
         if (flushed > 0 && wrap.classList.contains("show") && seq === fetchSeq) {
-          void fetchLeaderboardFromGAS(activeGrade);
+          void fetchLeaderboardFromGAS(activeGrade, { force: true });
         }
       }).catch(() => {});
     }
@@ -740,7 +740,7 @@
       } else {
         let json = null;
         if (window.Store && typeof window.Store.fetchGasSnapshot === "function") {
-          json = await window.Store.fetchGasSnapshot(tid, { force: true });
+          json = await window.Store.fetchGasSnapshot(tid, { force });
         } else {
           const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
           const timer = controller ? setTimeout(() => controller.abort(), GAS_TIMEOUT_MS) : null;
@@ -846,12 +846,12 @@
     if (wrap.classList.contains("show")) render();
   });
   document.addEventListener("ii:leaderboard-synced", () => {
-    if (wrap.classList.contains("show")) fetchLeaderboardFromGAS(activeGrade);
+    if (wrap.classList.contains("show")) fetchLeaderboardFromGAS(activeGrade, { force: true });
   });
   document.addEventListener("ii:login", () => {
     if (wrap.classList.contains("show")) {
       activeGrade = parseStudentGrade(window.Store && window.Store.profile);
-      fetchLeaderboardFromGAS(activeGrade);
+      fetchLeaderboardFromGAS(activeGrade, { force: true });
     }
   });
   document.addEventListener("ii:logout", close);
@@ -863,7 +863,7 @@
     maskStudentName,
     parseStudentGrade,
     getGradeLeaderboard,
-    refresh: () => fetchLeaderboardFromGAS(activeGrade),
+    refresh: () => fetchLeaderboardFromGAS(activeGrade, { force: true }),
     setRemoteProvider: (fn) => {
       customRemoteProvider = typeof fn === "function" ? fn : null;
       if (window.Store && window.Store.setRemoteLeaderboardFetcher) {

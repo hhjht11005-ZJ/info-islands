@@ -83,7 +83,7 @@
     }
     const seatSel = $("#loginSeatSelect", modal);
     if (seatSel && seatSel.options.length <= 1) {
-      seatSel.insertAdjacentHTML("beforeend", opt(1, 50, v => v + " 號"));
+      seatSel.insertAdjacentHTML("beforeend", opt(1, 60, v => v + " 號"));
     }
   }
 
@@ -105,7 +105,7 @@
   let pendingSetup = false;
   let isSwitchingTeacher = false;
   let isSubmitting = false;
-  const LOGIN_TIMEOUT_MS = 8000;
+  const LOGIN_TIMEOUT_MS = 125000;
   let directoryLoaded = false;
   let directorySyncState = "idle"; // "idle" | "syncing" | "ok" | "error"
   let lastTeacherOptionsSig = "";
@@ -349,7 +349,7 @@
     btn.classList.add("is-pressing");
     setTimeout(() => btn.classList.remove("is-pressing"), 240);
     btn.disabled = true;
-    btn.textContent = "⏳ 驗證連線中...";
+    btn.textContent = "⏳ 驗證連線中（人多時會自動排隊，請稍候）...";
 
     let loginGuardTimer = null;
     const submitStartAt = Date.now();
@@ -371,13 +371,13 @@
         }
       }
 
-      const remainingTimeoutMs = Math.max(1500, LOGIN_TIMEOUT_MS - (Date.now() - submitStartAt));
+      const remainingTimeoutMs = Math.max(5000, LOGIN_TIMEOUT_MS - (Date.now() - submitStartAt));
       const timeoutPromise = new Promise((resolve) => {
         loginGuardTimer = setTimeout(() => {
           resolve({
             ok: false,
             status: "timeout",
-            msg: "⏳ 雲端伺服器回應逾時（超過 8 秒），請確認網路連線後再點擊一次重試！"
+            msg: "⏳ 雲端伺服器目前較忙碌，請確認網路連線後再點擊一次重試！"
           });
         }, remainingTimeoutMs);
       });

@@ -2,8 +2,12 @@ import { mapSeasons, seasonId } from "./mapSeasons.js";
 import "./seasonPicker.css";
 import { loadContent } from "./contentLoader.js";
 /* 教師戰情室（Teacher Cockpit）：多校多師登入與註冊開通 + 學生入口 QR Code + 名冊管理 + 抓漏雷達 + 3D 舞台遙控 + 高頻錯題投影 */
-import QRCode from "qrcode";
 import { loadIslandMap } from "./mapLoader.js";
+let qrCodeLibPromise = null;
+const loadQRCode = () => (qrCodeLibPromise ??= import("qrcode").then(m => m.default || m).catch(err => {
+  qrCodeLibPromise = null;
+  throw err;
+}));
 
 (() => {
   const SESSION_KEY = "ii:teacher_cockpit_pwd";
@@ -1403,9 +1407,37 @@ import { loadIslandMap } from "./mapLoader.js";
       body.innerHTML = `<div class="tc-empty">📭 請先選擇班級。</div>`;
       return;
     }
-    // 舊版錯題可能只含題號，投影前須可查詢全部題庫。
-    const missing = window.ISLANDS.filter(i => !window.CONTENT[i.id + "-1"]?.curriculumVersion);
-    if (missing.length && state.data.wrongLogs.length) {
+    const classLogs = state.data.wrongLogs.filter((w) => String(w.className || w.cls || "").trim() === cls);
+    // 舊版錯題可能只含題號，優先只載入本班錯題涉及的島嶼；若有無法推斷的紀錄才退回全載入。
+    const knownIslandIds = new Set(window.ISLANDS.map(i => i.id));
+    const neededIds = new Set();
+    let needsAll = false;
+    for (const w of classLogs) {
+      const rawUnitId = String(w.unitId || "").trim();
+      const rawQKey = String(w.questionKey || "").trim();
+      let parsedUnit = "";
+      let targetKey = rawQKey;
+      if (rawQKey.includes("::")) {
+        parsedUnit = String(rawQKey.split("::")[0] || "").trim();
+        targetKey = rawQKey.split("::").slice(2).join("::").trim();
+      } else {
+        const cm = rawQKey.match(/^([a-z]+-?\d+):(easy|medium|hard|single):(.+)$/i);
+        if (cm) { parsedUnit = cm[1].trim(); targetKey = cm[3].trim(); }
+      }
+      const candidates = [
+        ...getUnitAliasCandidates(rawUnitId || parsedUnit),
+        ...inferUnitCandidatesFromQuestionKey(targetKey)
+      ];
+      let matchedAny = false;
+      for (const c of candidates) {
+        const canon = canonicalizeUnitKey(c).split("-")[0];
+        if (knownIslandIds.has(canon)) { neededIds.add(canon); matchedAny = true; }
+      }
+      if (!matchedAny) { needsAll = true; break; }
+    }
+    const targetIslands = needsAll ? window.ISLANDS : window.ISLANDS.filter(i => neededIds.has(i.id));
+    const missing = targetIslands.filter(i => !window.CONTENT[i.id + "-1"]?.curriculumVersion);
+    if (missing.length && classLogs.length) {
       const data = state.data;
       body.innerHTML = '<div class="tc-empty" role="status">正在載入錯題教材…</div>';
       Promise.all(missing.map(i => loadContent(i.id))).then(() => {
@@ -2883,11 +2915,14 @@ import { loadIslandMap } from "./mapLoader.js";
 
     const canvas = card.querySelector("#tcQrCanvas");
     if (canvas) {
-      QRCode.toCanvas(canvas, portalUrl, {
-        width: 340,
-        margin: 2,
-        errorCorrectionLevel: "M",
-        color: { dark: "#0f172a", light: "#ffffff" }
+      loadQRCode().then((QRCode) => {
+        if (!canvas.isConnected || !qrWrap.classList.contains("show")) return;
+        return QRCode.toCanvas(canvas, portalUrl, {
+          width: 340,
+          margin: 2,
+          errorCorrectionLevel: "M",
+          color: { dark: "#0f172a", light: "#ffffff" }
+        });
       }).catch((err) => {
         console.warn("QRCode 繪製失敗:", err);
       });

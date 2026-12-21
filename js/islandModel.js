@@ -1,7 +1,7 @@
 export const linear = n => new THREE.Color(n).convertSRGBToLinear();
 
 // 將同一階段的靜態零件合為一個帶頂點色的網格，活動零件保有自己的旋轉軸。
-const skyFill = linear(0xbad5e2);
+let skyFill;
 const shapes = new Map();
 function shape(key, make) {
   if (!shapes.has(key)) shapes.set(key, make());
@@ -26,7 +26,7 @@ export class Model {
     const vertices = geometry.attributes.position;
     const indices = geometry.index;
     // 讓聚落與居民的深色零件帶一點天空反光，保持造型輪廓。
-    const tint = linear(color).lerp(skyFill, 0.062);
+    const tint = linear(color).lerp(skyFill ??= linear(0xbad5e2), 0.062);
     for (let i = 0; i < (indices ? indices.count : vertices.count); i++) {
       const v = this.point.fromBufferAttribute(vertices, indices ? indices.getX(i) : i).applyMatrix4(tr.matrix);
       this.positions.push(v.x, v.y, v.z);

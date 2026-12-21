@@ -1,3 +1,4 @@
+import "../css/print.css";
 /* A4 學習單 / 教案綱要 列印預覽與另存 PDF（搭配 js/print.js；使用 window.print()） */
 (() => {
   const ISLANDS = window.ISLANDS || [];

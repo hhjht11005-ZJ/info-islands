@@ -4,6 +4,8 @@ import { createNightSea } from "./nightSea.js";
 import { dressGuardian, restPose, prepareResident, updateBuddy } from "./islandResidents.js";
 import { buildIslandLandscape } from "./islandLandscapes.js";
 import { createShorelines, buildSealedRuins } from "./archipelagoArt.js";
+import { loadContent } from "./contentLoader.js";
+import { mapSeasons } from "./mapSeasons.js";
 
 /**
  * 資訊課程島 — 3D 動森玩具箱風格地圖場景 (Three.js r128)
@@ -15022,6 +15024,8 @@ export function initIslandMap() {
 
     if (picked.type === "island" && picked.rec) {
       picked.play?.(clock.getElapsedTime());
+      void loadContent(picked.rec.id).catch(() => {});
+      window.Quiz?.prefetch?.();
       setPlayerCursorTarget(picked.rec.id, { persist: true });
       focusOnIsland(picked.rec);
       startRunToIsland(picked.rec);
@@ -15045,7 +15049,11 @@ export function initIslandMap() {
   // 只讀取主島與 NPC 島座標進行避讓，不修改任何島嶼、吊橋與計分邏輯
   async function loadOcean() {
     try {
-      await import("./oceanEnvironment.js");
+      const season = window.CloudConfig?.get?.()?.mapSeason;
+      const jobs = [import("./oceanEnvironment.js"), import("./outerCoast.js")];
+      if (season && mapSeasons[season]?.load) jobs.push(mapSeasons[season].load());
+      await Promise.allSettled(jobs);
+      if (typeof window.createOceanEnvironment !== "function") return;
       oceanEnv = window.createOceanEnvironment({
         THREE,
         scene,
@@ -15992,6 +16000,8 @@ export function initIslandMap() {
       openIslandDrawer(islandId, tab, unitKey);
       return;
     }
+    void loadContent(rec.id).catch(() => {});
+    window.Quiz?.prefetch?.();
     setPlayerCursorTarget(rec.id, { persist: true });
     focusOnIsland(rec);
     startRunToIsland(rec);
@@ -18089,6 +18099,7 @@ export function initIslandMap() {
     };
     attachSceneModalObservers = attach;
     attach();
+    document.addEventListener("ii:modal-mounted", attach);
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", attach, { once: true });
     }

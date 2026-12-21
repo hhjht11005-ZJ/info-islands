@@ -15,18 +15,41 @@ function loadScript(path) {
 function prepareLibraries() {
   return libraries ??= Promise.all([
     loadScript("build/three.min.js"),
-    loadScript("examples/js/controls/OrbitControls.js")
-  ]).then(() => import("./island_3d.js")).catch(error => {
+    loadScript("examples/js/controls/OrbitControls.js"),
+    import("./island_3d.js")
+  ]).then(([, , map]) => map).catch(error => {
+    libraries = null;
     console.warn("3D 資源載入失敗，提供島嶼快捷入口。", error);
     return null;
   });
 }
 
+let confettiLoaded = false;
+function loadConfettiIdle() {
+  if (confettiLoaded || typeof window.confetti === "function") return;
+  confettiLoaded = true;
+  const run = () => {
+    const script = document.createElement("script");
+    script.async = true;
+    script.src = "https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.min.js";
+    script.onerror = () => { confettiLoaded = false; };
+    document.head.appendChild(script);
+  };
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(run, { timeout: 2500 });
+  } else {
+    setTimeout(run, 1500);
+  }
+}
+
 export function loadIslandMap() {
   return scene ??= (async () => {
     const map = await prepareLibraries();
-    if (!map) { showMapUnavailable(); return; }
-    const wrap = document.querySelector("#viewMap .map-wrap");
+    if (!map) {
+      scene = null;
+      showMapUnavailable();
+      return;
+    }
     try {
       map.initIslandMap();
       if (!window.__island3D) showMapUnavailable();
@@ -49,6 +72,7 @@ function showMapUnavailable() {
   card.querySelector("h2").textContent = "選擇島嶼，繼續探索";
   card.querySelector("p").textContent = "立體地圖暫時無法載入，你仍可直接開啟課程。";
   card.querySelector(".map-loading-wave")?.remove();
+  card.querySelector(".map-loading-links")?.remove();
   const links = document.createElement("div");
   links.className = "map-loading-links";
   for (const island of window.ISLANDS || []) {
@@ -65,8 +89,14 @@ export function initMapLoading() {
   document.addEventListener("ii:map-ready", () => {
     document.getElementById("mapLoading").hidden = true;
     document.querySelector("#viewMap .map-wrap").setAttribute("aria-busy", "false");
+    loadConfettiIdle();
   }, { once: true });
-  document.getElementById("loginForm").addEventListener("input", prepareLibraries, { once: true });
+  const form = document.getElementById("loginForm");
+  if (form) {
+    const warm = () => { void prepareLibraries(); };
+    form.addEventListener("input", warm, { once: true });
+    form.addEventListener("change", warm, { once: true });
+  }
   document.addEventListener("ii:login", () => {
     // 先讓登入畫面收起、新版載入畫面顯示，再建置立體場景。
     requestAnimationFrame(() => requestAnimationFrame(loadIslandMap));

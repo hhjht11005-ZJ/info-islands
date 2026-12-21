@@ -12,10 +12,14 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
 
   const grades = (i) => [...new Set(i.sequence.map(s => s.grade))].sort();
   const hours = (i) => i.sequence.reduce((a, s) => a + s.hours, 0);
-  const haystack = (i) => JSON.stringify(i).toLowerCase();
+  const haystackById = Object.fromEntries(ISLANDS.map(i => [i.id, JSON.stringify(i).toLowerCase()]));
+  const unitHaystack = new WeakMap();
+  ISLANDS.forEach(i => i.sequence.forEach(s => unitHaystack.set(s, (JSON.stringify(s) + " " + i.name).toLowerCase())));
+  let dirtyCards = true;
+  let dirtyTerms = true;
   const matches = (i) =>
     (!state.grade || grades(i).includes(state.grade)) &&
-    (!state.q || haystack(i).includes(state.q.toLowerCase()));
+    (!state.q || haystackById[i.id].includes(state.q.toLowerCase()));
 
   /* ---------- header ---------- */
   $("#siteTitle").textContent = S.title;
@@ -41,6 +45,8 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
     state.view = v;
     [...$("#viewChips").children].forEach(c => c.classList.toggle("active", c.dataset.view === v));
     document.querySelectorAll(".view").forEach(el => el.classList.toggle("active", el.id === "view" + v[0].toUpperCase() + v.slice(1)));
+    if (v === "list" && dirtyCards) buildCards();
+    if (v === "term" && dirtyTerms) buildTerms();
   };
 
   /* ---------- map ---------- */
@@ -196,6 +202,7 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
   };
 
   function buildCards() {
+    dirtyCards = false;
     const box = $("#cards"); box.innerHTML = "";
     ISLANDS.forEach(i => {
       const b = document.createElement("button");
@@ -210,7 +217,9 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
     });
   }
   function buildTerms() {
+    dirtyTerms = false;
     const box = $("#termBoard"); box.innerHTML = "";
+    const qLower = state.q ? state.q.toLowerCase() : "";
     S.terms.forEach(t => {
       const col = document.createElement("div");
       col.className = "term-col" + (state.grade && state.grade !== t.grade ? " dim" : "");
@@ -223,7 +232,7 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
       units.forEach(({ i, s, key }) => {
         const b = document.createElement("button");
         b.className = "unit"; b.style.setProperty("--c", i.color);
-        if (state.q && !JSON.stringify(s).toLowerCase().includes(state.q.toLowerCase()) && !i.name.includes(state.q)) b.style.opacity = .3;
+        if (qLower && !(unitHaystack.get(s) || "").includes(qLower)) b.style.opacity = .3;
         b.innerHTML = `<b>${i.emoji} ${s.unit}</b><span>${i.name} · ${s.hours} 節</span>`;
         b.onclick = () => openIsland(i.id, "順序", key);
         col.appendChild(b);
@@ -243,7 +252,10 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
         }
       }
     });
-    buildCards(); buildTerms();
+    if (state.view === "list") buildCards();
+    else dirtyCards = true;
+    if (state.view === "term") buildTerms();
+    else dirtyTerms = true;
     if (state.island) {
       syncDrawerBadges(state.island);
       syncDrawerCompletion(state.island);
@@ -323,6 +335,8 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
 
   function openIsland(id, tab = "順序", unitKey = null) {
     const i = byId[id]; if (!i) return;
+    void loadContent(i.id).catch(() => {});
+    window.Quiz?.prefetch?.();
     state.island = i; state.tab = tab; state.unit = null; state.usub = "learn";
     if (window.Store && typeof window.Store.setActiveIslandId === "function") {
       window.Store.setActiveIslandId(i.id);
@@ -506,7 +520,8 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
   }
 
   const syncLabUiBadges = () => {
-    buildCards();
+    if (state.view === "list") buildCards();
+    else dirtyCards = true;
     if (state.island) {
       syncDrawerBadges(state.island);
       syncDrawerCompletion(state.island);
@@ -796,7 +811,8 @@ import { islandArt, mark, emblem } from "./js/voyageArt.js";
     if (!searchCapsule.contains(ev.target)) hideSuggest();
   });
 
-  buildMap(); refresh();
+  if (!dream) buildMap();
+  refresh();
   const h = location.hash.slice(1); if (byId[h]) openIsland(h);
 
   /* ---------- 窄螢幕與手機橫向的收合式導覽列，與 style.css 同步 ---------- */

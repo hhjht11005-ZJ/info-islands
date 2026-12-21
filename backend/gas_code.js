@@ -40,15 +40,32 @@ var GLOBAL_LB_HEADER = [
 
 // 只快取公開的教師代碼與公告。改版號後，並行中的舊讀取也無法覆蓋新設定。
 var BOOT_VERSION_KEY = "public-init-v2";
+var LB_VERSION_KEY = "public-lb-v1";
 function refreshBootVersion_(cache) {
   var version = Utilities.getUuid();
   cache.put(BOOT_VERSION_KEY, version, 21600);
   return version;
 }
+function refreshLeaderboardVersion_(cache) {
+  var version = Utilities.getUuid();
+  cache.put(LB_VERSION_KEY, version, 21600);
+  return version;
+}
 
 function invalidatePublicBoot_() {
   SpreadsheetApp.flush();
-  try { refreshBootVersion_(CacheService.getScriptCache()); } catch (ignored) {}
+  try {
+    var cache = CacheService.getScriptCache();
+    refreshBootVersion_(cache);
+    refreshLeaderboardVersion_(cache);
+  } catch (ignored) {}
+}
+
+function invalidatePublicLeaderboard_() {
+  SpreadsheetApp.flush();
+  try {
+    refreshLeaderboardVersion_(CacheService.getScriptCache());
+  } catch (ignored) {}
 }
 
 function doGet(e) {
@@ -65,6 +82,14 @@ function doGet(e) {
         cacheKey = version + ":" + mode + ":" + teacherId;
         var cached = cache.get(cacheKey);
         if (cached) return jsonOut_(JSON.parse(cached));
+      } catch (ignored) { cache = null; }
+    } else if (!mode && teacherId.length <= 100) {
+      try {
+        cache = CacheService.getScriptCache();
+        var lbVersion = cache.get(LB_VERSION_KEY) || refreshLeaderboardVersion_(cache);
+        cacheKey = lbVersion + ":lb:" + teacherId;
+        var lbCached = cache.get(cacheKey);
+        if (lbCached) return jsonOut_(JSON.parse(lbCached));
       } catch (ignored) { cache = null; }
     }
     var masterSs = masterSs_();
@@ -101,21 +126,29 @@ function doGet(e) {
     }
     var data = targetSs ? getLeaderboardPublicData_(targetSs) : { "7": [], "8": [], "9": [] };
     var globalData = getGlobalLeaderboardData_(masterSs);
-
-    return jsonOut_({
+    var fullResult = {
       status: "ok",
       data: data,
       globalData: globalData,
       teachersList: teachersList,
       currentTeacher: currentTeacher,
       config: config
-    });
+    };
+    if (cache && !mode && (!teacherId || found)) {
+      try {
+        var serialized = JSON.stringify(fullResult);
+        if (serialized.length < 95000) cache.put(cacheKey, serialized, 60);
+      } catch (ignored) {}
+    }
+
+    return jsonOut_(fullResult);
   } catch (err) {
     return jsonOut_({ status: "error", message: "讀取失敗:" + err });
   }
 }
 
 function withWriteLock_(run, quick) {
+  if (typeof LockService === "undefined") return run();
   var lock = LockService.getScriptLock();
   if (quick) {
     if (!lock.tryLock(200)) return { status: "busy", message: "多人同時登入，正在安排重試" };
@@ -137,7 +170,7 @@ function doPost(e) {
     } else if (req.action === "student_login") {
       var context = resolveStudentContext_(req);
       context.deferHistory = true;
-      out = withWriteLock_(function () { return studentLogin_(req, context); }, true);
+      out = studentLogin_(req, context);
       // 作答紀錄在身分驗證成功及釋放寫入鎖後讀取，不佔用下一位學生的時段。
       if (out.status === "ok") out.student.quizEvents = quizHistory_(context.targetSs, out.student.className, out.student.seat, null, true);
     } else {
@@ -151,7 +184,8 @@ function doPost(e) {
 
 /* A token is issued only after PIN verification and revoked by teacher deletion. */
 function studentAccess_(ss, key, issue) {
-  var sh = sheetOn_(ss, "StudentAccess", ["學生識別鍵", "登入憑證"]);
+  var sh = issue ? sheetOn_(ss, "StudentAccess", ["學生識別鍵", "登入憑證"]) : ss.getSheetByName("StudentAccess");
+  if (!sh) return "";
   var rows = sh.getDataRange().getValues();
   for (var i = 1; i < rows.length; i++) if (String(rows[i][0]) === key) return String(rows[i][1]);
   if (!issue) return "";
@@ -438,9 +472,29 @@ function resolveStudentContext_(req) {
       targetSs: masterSs
     };
   }
-  var teacher = findTeacherById_(masterSs, teacherId);
+  var cache = null;
+  var cacheKey = "teacher-ctx-v1:" + teacherId;
+  var teacher = null;
+  try {
+    cache = CacheService.getScriptCache();
+    var raw = cache.get(cacheKey);
+    if (raw) teacher = JSON.parse(raw);
+  } catch (ignored) {}
   if (!teacher) {
-    return { error: "找不到指定的教師或學校代碼（" + teacherId + "），請重新選擇所屬學校與老師" };
+    teacher = findTeacherById_(masterSs, teacherId);
+    if (!teacher) {
+      return { error: "找不到指定的教師或學校代碼（" + teacherId + "），請重新選擇所屬學校與老師" };
+    }
+    if (cache) {
+      try {
+        cache.put(cacheKey, JSON.stringify({
+          teacherId: teacher.teacherId,
+          schoolName: teacher.schoolName,
+          teacherName: teacher.teacherName,
+          sheetId: teacher.sheetId
+        }), 60);
+      } catch (ignored) {}
+    }
   }
   return {
     teacherId: teacher.teacherId,
@@ -678,98 +732,146 @@ function studentLogin_(req, context) {
     };
   }
   var canonicalName = officialRosterName || name;
-  var lbSh = leaderboardSheetOn_(ss);
-  var hit = findLeaderboardRowByKey_(lbSh, studentKey);
-  var ts = now_();
-
+  var lbSh = ss.getSheetByName(SHEET_LEADERBOARD);
+  var hit = lbSh ? findLeaderboardRowByKey_(lbSh, studentKey) : null;
   var existingPin = hit ? String(hit.row[8] || "").trim() : "";
 
-  // 尚未設定驗證碼（首次登入，或經老師重設驗證碼）
-  if (!existingPin) {
-    if (!isConfirmSetup) {
-      var rosterName = officialRosterName || findSheetStudentName_(ss, SHEET_ROSTER, className, seatNum);
-      return {
-        status: "need_pin_setup",
-        maskedName: maskName_(rosterName || name),
-        hasRosterMatch: !!rosterName
-      };
-    }
-
-    var avatarObj = hit ? safeJsonParse_(String(hit.row[9] || ""), null) : null;
-    var progressArr = hit ? safeJsonParse_(String(hit.row[10] || "[]"), []) : [];
-    if (!Array.isArray(progressArr)) progressArr = [];
-
-    if (hit) {
-      var rowName = officialRosterName || String(hit.row[4] || "").trim() || canonicalName;
-      lbSh.getRange(hit.rowNum, 9).setNumberFormat("@");
-      lbSh.getRange(hit.rowNum, 5, 1, 5).setValues([[rowName, hit.row[5], hit.row[6], ts, hashStudentPin_(pinCode)]]);
-    } else {
-      var nextLbRow = lbSh.getLastRow() + 1;
-      lbSh.getRange(nextLbRow, 9).setNumberFormat("@");
-      lbSh.getRange(nextLbRow, 1, 1, LEADERBOARD_HEADER.length).setValues([[
-        studentKey, grade, className, seat, canonicalName, 0, 0, ts, hashStudentPin_(pinCode), "", "[]"
-      ]]);
-    }
-
-    login_({ cls: className, seat: seatNum, name: canonicalName }, ss);
-
+  // 尚未設定驗證碼且尚未確認送出 -> 純讀取檢查，不需寫入鎖
+  if (!existingPin && !isConfirmSetup) {
+    var rosterName = officialRosterName || findSheetStudentName_(ss, SHEET_ROSTER, className, seatNum);
     return {
-      status: "ok",
-      isNewPin: true,
-      student: {
-        studentKey: studentKey,
-        studentToken: studentAccess_(ss, studentKey, true),
-        grade: grade,
-        className: className,
-        seat: seat,
-        name: hit ? (officialRosterName || String(hit.row[4] || "").trim() || canonicalName) : canonicalName,
-        totalScore: hit ? (Number(hit.row[5]) || 0) : 0,
-        crownCount: hit ? (Number(hit.row[6]) || 0) : 0,
-        avatar: avatarObj,
-        progress: progressArr,
-        quizEvents: ctx.deferHistory ? [] : quizHistory_(ss, className, seat)
-      }
+      status: "need_pin_setup",
+      maskedName: maskName_(rosterName || name),
+      hasRosterMatch: !!rosterName
     };
   }
 
-  // 已設定過驗證碼 -> 核對驗證碼
-  if (!verifyStudentPin_(pinCode, existingPin)) {
+  // 已設定過驗證碼 -> 先在鎖外核對驗證碼，錯誤立即回覆
+  if (existingPin && !verifyStudentPin_(pinCode, existingPin)) {
     return {
       status: "invalid_pin",
       message: "驗證碼錯誤！請輸入您初次設定的驗證碼（若忘記請洽資訊老師重設）"
     };
   }
 
-  // 先完成查詢，再集中更新登入時間與舊版驗證碼，減少讀寫交錯。
-  var history = ctx.deferHistory ? [] : quizHistory_(ss, className, seat);
-  var token = studentAccess_(ss, studentKey, true);
-  // 驗證成功 -> 回傳雲端外觀與過關進度
-  var savedName = officialRosterName || String(hit.row[4] || "").trim() || canonicalName;
-  var savedAvatar = safeJsonParse_(String(hit.row[9] || ""), null);
-  var savedProgress = safeJsonParse_(String(hit.row[10] || "[]"), []);
-  if (!Array.isArray(savedProgress)) savedProgress = [];
+  // 舊生快速路徑：PIN 已是雜湊格式且已有登入憑證 -> 完全免鎖直接回傳，讓全班可並行登入
+  var existingToken = existingPin ? studentAccess_(ss, studentKey, false) : "";
+  if (existingPin && existingToken && existingPin.indexOf("pin-sha256:") === 0) {
+    var fastName = officialRosterName || String(hit.row[4] || "").trim() || canonicalName;
+    var fastAvatar = safeJsonParse_(String(hit.row[9] || ""), null);
+    var fastProgress = safeJsonParse_(String(hit.row[10] || "[]"), []);
+    if (!Array.isArray(fastProgress)) fastProgress = [];
+    return {
+      status: "ok",
+      isNewPin: false,
+      student: {
+        studentKey: studentKey,
+        studentToken: existingToken,
+        grade: grade,
+        className: className,
+        seat: seat,
+        name: fastName,
+        totalScore: Number(hit.row[5]) || 0,
+        crownCount: Number(hit.row[6]) || 0,
+        avatar: fastAvatar,
+        progress: fastProgress,
+        quizEvents: ctx.deferHistory ? [] : quizHistory_(ss, className, seat)
+      }
+    };
+  }
 
-  login_({ cls: className, seat: seatNum, name: savedName }, ss);
-  lbSh.getRange(hit.rowNum, 8).setValue(ts);
-  if (existingPin.indexOf("pin-sha256:") !== 0) lbSh.getRange(hit.rowNum, 9).setValue(hashStudentPin_(pinCode));
+  // 需要寫入（首次設定 PIN、補發 token、或升級舊版明文 PIN）才取寫入鎖
+  return withWriteLock_(function () {
+    var writeLbSh = lbSh || leaderboardSheetOn_(ss);
+    var writeHit = findLeaderboardRowByKey_(writeLbSh, studentKey);
+    var writeExistingPin = writeHit ? String(writeHit.row[8] || "").trim() : "";
+    var ts = now_();
 
-  return {
-    status: "ok",
-    isNewPin: false,
-    student: {
-      studentKey: studentKey,
-      studentToken: token,
-      grade: grade,
-      className: className,
-      seat: seat,
-      name: savedName,
-      totalScore: Number(hit.row[5]) || 0,
-      crownCount: Number(hit.row[6]) || 0,
-      avatar: savedAvatar,
-      progress: savedProgress,
-      quizEvents: history
+    if (!writeExistingPin) {
+      if (!isConfirmSetup) {
+        var rName = officialRosterName || findSheetStudentName_(ss, SHEET_ROSTER, className, seatNum);
+        return {
+          status: "need_pin_setup",
+          maskedName: maskName_(rName || name),
+          hasRosterMatch: !!rName
+        };
+      }
+
+      var avatarObj = writeHit ? safeJsonParse_(String(writeHit.row[9] || ""), null) : null;
+      var progressArr = writeHit ? safeJsonParse_(String(writeHit.row[10] || "[]"), []) : [];
+      if (!Array.isArray(progressArr)) progressArr = [];
+
+      if (writeHit) {
+        var rowName = officialRosterName || String(writeHit.row[4] || "").trim() || canonicalName;
+        writeLbSh.getRange(writeHit.rowNum, 9).setNumberFormat("@");
+        writeLbSh.getRange(writeHit.rowNum, 5, 1, 5).setValues([[rowName, writeHit.row[5], writeHit.row[6], ts, hashStudentPin_(pinCode)]]);
+      } else {
+        var nextLbRow = writeLbSh.getLastRow() + 1;
+        writeLbSh.getRange(nextLbRow, 9).setNumberFormat("@");
+        writeLbSh.getRange(nextLbRow, 1, 1, LEADERBOARD_HEADER.length).setValues([[
+          studentKey, grade, className, seat, canonicalName, 0, 0, ts, hashStudentPin_(pinCode), "", "[]"
+        ]]);
+      }
+
+      login_({ cls: className, seat: seatNum, name: canonicalName }, ss);
+
+      return {
+        status: "ok",
+        isNewPin: true,
+        student: {
+          studentKey: studentKey,
+          studentToken: studentAccess_(ss, studentKey, true),
+          grade: grade,
+          className: className,
+          seat: seat,
+          name: writeHit ? (officialRosterName || String(writeHit.row[4] || "").trim() || canonicalName) : canonicalName,
+          totalScore: writeHit ? (Number(writeHit.row[5]) || 0) : 0,
+          crownCount: writeHit ? (Number(writeHit.row[6]) || 0) : 0,
+          avatar: avatarObj,
+          progress: progressArr,
+          quizEvents: ctx.deferHistory ? [] : quizHistory_(ss, className, seat)
+        }
+      };
     }
-  };
+
+    if (!verifyStudentPin_(pinCode, writeExistingPin)) {
+      return {
+        status: "invalid_pin",
+        message: "驗證碼錯誤！請輸入您初次設定的驗證碼（若忘記請洽資訊老師重設）"
+      };
+    }
+
+    var history = ctx.deferHistory ? [] : quizHistory_(ss, className, seat);
+    var token = studentAccess_(ss, studentKey, true);
+    var savedName = officialRosterName || String(writeHit.row[4] || "").trim() || canonicalName;
+    var savedAvatar = safeJsonParse_(String(writeHit.row[9] || ""), null);
+    var savedProgress = safeJsonParse_(String(writeHit.row[10] || "[]"), []);
+    if (!Array.isArray(savedProgress)) savedProgress = [];
+
+    if (writeExistingPin.indexOf("pin-sha256:") !== 0) {
+      writeLbSh.getRange(writeHit.rowNum, 8, 1, 2).setValues([[ts, hashStudentPin_(pinCode)]]);
+    } else {
+      writeLbSh.getRange(writeHit.rowNum, 8).setValue(ts);
+    }
+
+    return {
+      status: "ok",
+      isNewPin: false,
+      student: {
+        studentKey: studentKey,
+        studentToken: token,
+        grade: grade,
+        className: className,
+        seat: seat,
+        name: savedName,
+        totalScore: Number(writeHit.row[5]) || 0,
+        crownCount: Number(writeHit.row[6]) || 0,
+        avatar: savedAvatar,
+        progress: savedProgress,
+        quizEvents: history
+      }
+    };
+  }, true);
 }
 
 /* 每次測驗獨立保存，避免登入時推算分數。 */
@@ -894,6 +996,7 @@ function saveStudentAvatar_(req) {
     updatedAt: ts,
     avatarLook: publicLook
   });
+  invalidatePublicLeaderboard_();
 
   return { status: "ok" };
 }
@@ -1225,7 +1328,7 @@ function deleteStudentData_(req) {
     });
   }
 
-  SpreadsheetApp.flush();
+  invalidatePublicLeaderboard_();
   return {
     status: "ok",
     deleted: (lbRemoved + globalRemoved + wlRemoved + rosterLogRemoved + logRemoved + classLogRemoved) > 0,
@@ -1627,6 +1730,7 @@ function recordLeaderboardAndWrongLogs_(req) {
     }
   }
 
+  invalidatePublicLeaderboard_();
   // Save quiz history, scores and progress even when the avatar snapshot is stale.
   return avatarConflict ? { status: "ok", avatarConflict: true, message: avatarConflict_().message } : { status: "ok" };
 }

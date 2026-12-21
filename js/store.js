@@ -86,6 +86,7 @@
   let cachedCurrentTeacher = getStoredTeacherMeta();
   let lastGasSnapshot = null;
   let lastSnapshotTeacherKey = null;
+  let lastSnapshotFetchedAt = 0;
   let inflightSnapshot = null;
   let inflightTeacherKey = null;
   let lastGasBoot = null;
@@ -159,6 +160,7 @@
     if (prevId !== cleanId) {
       lastGasSnapshot = null;
       lastSnapshotTeacherKey = null;
+      lastSnapshotFetchedAt = 0;
       lastGasBoot = null;
       lastBootTeacherKey = null;
     }
@@ -1013,7 +1015,8 @@
     const lbUrl = getLeaderboardUrl();
     if (!lbUrl) return null;
     const tid = explicitTeacherId !== undefined ? String(explicitTeacherId || "").trim() : getTeacherId();
-    if (!force && lastGasSnapshot && lastSnapshotTeacherKey === tid) {
+    const SNAPSHOT_FRESH_MS = 15000;
+    if (!force && lastGasSnapshot && lastSnapshotTeacherKey === tid && (Date.now() - lastSnapshotFetchedAt) < SNAPSHOT_FRESH_MS) {
       return lastGasSnapshot;
     }
     if (!force && inflightSnapshot && inflightTeacherKey === tid) {
@@ -1047,6 +1050,7 @@
         if (tid === getTeacherId()) {
           lastGasSnapshot = json;
           lastSnapshotTeacherKey = tid;
+          lastSnapshotFetchedAt = Date.now();
         }
         document.dispatchEvent(new CustomEvent("ii:gas-snapshot", { detail: { teacherId: tid, snapshot: json } }));
         return json;
@@ -1488,7 +1492,7 @@
         }
       }
 
-      if (Store.online()) {
+      if (Store.online() && (!lbUrl || CFG.API_URL !== lbUrl)) {
         try {
           const r = await post({ action: "login", ...p, studentToken: loginRes?.student?.studentToken, ...(tid ? { teacherId: tid } : {}) }, GAS_LOGIN_TIMEOUT_MS);
           if (!r.ok) return { ok: false, msg: r.error || "登入失敗" };
