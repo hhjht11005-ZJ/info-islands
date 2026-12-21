@@ -1,3 +1,5 @@
+import { mapSeasons, seasonId } from "./mapSeasons.js";
+import "./seasonPicker.css";
 import { loadContent } from "./contentLoader.js";
 /* 教師戰情室（Teacher Cockpit）：多校多師登入與註冊開通 + 學生入口 QR Code + 名冊管理 + 抓漏雷達 + 3D 舞台遙控 + 高頻錯題投影 */
 import QRCode from "qrcode";
@@ -324,7 +326,7 @@ import { loadIslandMap } from "./mapLoader.js";
     authTab: "login", // "login" | "register"
     selectedClass: "",
     isPrivacyMode: true,
-    activeTab: "radar", // "radar" | "completion" | "roster" | "wrong" | "dispatch"
+    activeTab: "radar", // "radar" | "completion" | "roster" | "wrong" | "dispatch" | "season"
     activeStage: null,
     isMinimized: false,
     luckyRunning: false,
@@ -333,6 +335,8 @@ import { loadIslandMap } from "./mapLoader.js";
     dispatchDraft: null,
     dispatchDirty: false,
     dispatchSaving: false,
+    savingSeason: "",
+    seasonNotice: null,
     dispatchStatus: { text: "", kind: "", showReauth: false },
     pendingReauthOnly: false,
     compGrade: "all",
@@ -385,6 +389,8 @@ import { loadIslandMap } from "./mapLoader.js";
   }
 
   function clearTeacherSession() {
+    state.savingSeason = "";
+    state.seasonNotice = null;
     state.teacherSession = null;
     state.teacherCredential = "";
     state.teacher = null;
@@ -570,6 +576,7 @@ import { loadIslandMap } from "./mapLoader.js";
       targetIsland: String(src.targetIsland || ""),
       taskLinkTitle: String(src.taskLinkTitle || ""),
       taskLinkUrl: String(src.taskLinkUrl || ""),
+      ...(src.mapSeason !== undefined ? { mapSeason: seasonId(src.mapSeason) } : {}),
       unlockCitadel
     };
   }
@@ -702,6 +709,7 @@ import { loadIslandMap } from "./mapLoader.js";
         <button type="button" class="tc-tab" data-tab="roster" role="tab" aria-selected="false">📋 班級名冊管理</button>
         <button type="button" class="tc-tab" data-tab="wrong" role="tab" aria-selected="false">🎯 班級高頻錯題診斷 Top 3 ＋ 一鍵投影講解</button>
         <button type="button" class="tc-tab" data-tab="dispatch" role="tab" aria-selected="false">📢 公告與任務</button>
+        <button type="button" class="tc-tab" data-tab="season" role="tab" aria-selected="false">🎄 節慶布置</button>
       </nav>
 
       <div class="tc-global-status" id="tcGlobalStatus" role="status" aria-live="polite" hidden></div>
@@ -985,6 +993,7 @@ import { loadIslandMap } from "./mapLoader.js";
     const prevData = (state.data && typeof state.data === "object")
       ? state.data
       : { roster: [], students: [], wrongLogs: [], config: null };
+    state.seasonNotice = null;
     state.hasLoadedDashboard = true;
     // 僅在伺服器明確回傳陣列時才更新對應欄位，防止公開 doGet（roster 為 undefined）覆蓋教師私有資料
     state.data = {
@@ -1002,7 +1011,7 @@ import { loadIslandMap } from "./mapLoader.js";
         : (prevData.config || null)
     };
     if (state.data.config && window.CloudConfig && typeof window.CloudConfig.set === "function") {
-      window.CloudConfig.set(state.data.config);
+      window.CloudConfig.set(state.data.config, state.teacher?.teacherId);
     }
     syncTeacherSessionUnlockState(isCitadelDemoActive());
     if (!preserveDispatchDraft || !state.dispatchDraft || !state.dispatchDirty) {
@@ -1034,7 +1043,11 @@ import { loadIslandMap } from "./mapLoader.js";
     };
     if (sess && sess.teacherId) payload.teacherId = sess.teacherId;
     if (sess && sess.account) payload.account = sess.account;
-    return await postGasAction(payload);
+    const result = await postGasAction(payload);
+    if (result?.status === "ok" && result.config && sess?.sessionToken === state.teacherSession?.sessionToken) {
+      window.Store?.rememberTeacherConfig?.(sess?.teacherId, result.config);
+    }
+    return result;
   }
 
   function getAllClasses() {
@@ -1678,7 +1691,91 @@ import { loadIslandMap } from "./mapLoader.js";
     if (closeBtn) setTimeout(() => closeBtn.focus(), 20);
   }
 
-  /* ---- 渲染分頁三：📢 雲端任務派發 ---- */
+  // 節慶只送出單一設定，未發布的公告草稿不會被讀取或清空。
+  const previews = import.meta.glob("./seasonPreviews/*.webp", { eager: true, import: "default" });
+  function renderSeasonTab(body) {
+    const config = state.data.config;
+    const supported = config?.mapSeason !== undefined;
+    const current = seasonId(config?.mapSeason);
+    const selected = state.savingSeason || current;
+    const blocked = !supported || !!state.savingSeason;
+    body.innerHTML = `
+      <section class="tc-panel tc-season-panel">
+        <div class="tc-panel-head">
+          <h3 id="tcSeasonHeading">地圖節慶布置</h3>
+          <strong class="tc-season-label">${supported ? "使用中 · " + mapSeasons[current].label : ""}</strong>
+        </div>
+        <p class="tc-season-hint">套用後，使用你專屬連結的學生重新整理網頁就能看到。布置會保留到你下次切換，日夜模式與學習進度不受影響。</p>
+        <form id="tcSeasonForm">
+          <fieldset class="tc-seasons" aria-labelledby="tcSeasonHeading" ${blocked ? "disabled" : ""}>
+            ${Object.entries(mapSeasons).map(([id, item]) => `
+              <label class="tc-season-card">
+                <img src="${previews[`./seasonPreviews/${id}.webp`]}" width="570" height="332" alt="" />
+                <strong><input type="radio" name="mapSeason" value="${id}" ${id === selected ? "checked" : ""} />${item.label}</strong>
+                <small>${item.description}</small>
+              </label>`).join("")}
+          </fieldset>
+          <div class="tc-df-actions">
+            <div class="tc-df-status" id="tcSeasonStatus" role="status" aria-live="polite"></div>
+            <button type="submit" class="btn-primary tc-df-save-btn" disabled>${state.savingSeason ? "儲存中…" : "套用至全班"}</button>
+          </div>
+        </form>
+      </section>`;
+    const form = body.querySelector("#tcSeasonForm");
+    const status = form.querySelector("#tcSeasonStatus");
+    if (!supported) {
+      status.classList.add("warn");
+      status.textContent = config ? "請先更新 GAS 後端，再按上方「同步」。" : "請先按上方「同步」取得教師設定。";
+    } else if (state.seasonNotice) {
+      status.classList.add(state.seasonNotice.kind);
+      status.textContent = state.seasonNotice.text;
+    }
+    form.onchange = () => {
+      form.querySelector("button").disabled = blocked || form.elements.mapSeason.value === current;
+      status.textContent = "";
+      state.seasonNotice = null;
+    };
+    form.onsubmit = e => {
+      e.preventDefault();
+      const id = form.elements.mapSeason.value;
+      if (!blocked && id !== current && seasonId(id) === id) void saveSeason(id);
+    };
+  }
+
+  async function saveSeason(id) {
+    const sess = getTeacherSession();
+    if (!sess?.sessionToken) return openAuthModal("請重新登入後切換節慶布置");
+    if (state.savingSeason) return;
+    state.savingSeason = id;
+    state.seasonNotice = null;
+    renderMainBody();
+    try {
+      const res = await saveCloudConfig({ mapSeason: id }, sess);
+      if (getTeacherSession()?.sessionToken !== sess.sessionToken) return;
+      if (res?.status === "unauthorized") {
+        clearTeacherSession();
+        openAuthModal("教師驗證已過期，請重新登入後切換節慶布置");
+        return;
+      }
+      if (res?.status !== "ok" || res.config?.mapSeason !== id) {
+        throw new Error(res?.message || "未收到布置設定，請確認 GAS 已更新並按「同步」。");
+      }
+      state.data.config = res.config;
+      window.CloudConfig.set(res.config, state.teacher?.teacherId);
+      state.seasonNotice = { kind: "ok", text: "已套用" + mapSeasons[id].label + "布置。" };
+    } catch (error) {
+      if (getTeacherSession()?.sessionToken === sess.sessionToken) {
+        state.seasonNotice = { kind: "err", text: "無法確認儲存結果，請按「同步」確認。" + (error.message || "") };
+      }
+    } finally {
+      if (state.teacherSession?.sessionToken === sess.sessionToken) {
+        state.savingSeason = "";
+        if (state.activeTab === "season") renderMainBody();
+      }
+    }
+  }
+
+  /* ---- 📢 雲端任務派發 ---- */
   function getDispatchElements() {
     return {
       form: cockpitWrap.querySelector("#tcDispatchForm"),
@@ -1784,7 +1881,7 @@ import { loadIslandMap } from "./mapLoader.js";
         if (linkUrlEl) linkUrlEl.value = saved.taskLinkUrl;
 
         if (window.CloudConfig && typeof window.CloudConfig.set === "function") {
-          window.CloudConfig.set(saved);
+          window.CloudConfig.set(saved, state.teacher?.teacherId);
         } else {
           document.dispatchEvent(new CustomEvent("ii:config-updated", { detail: { ...saved } }));
         }
@@ -3285,6 +3382,7 @@ import { loadIslandMap } from "./mapLoader.js";
     else if (state.activeTab === "completion") renderCompletionTab(body);
     else if (state.activeTab === "roster") renderRosterTab(body);
     else if (state.activeTab === "wrong") renderWrongTab(body);
+    else if (state.activeTab === "season") renderSeasonTab(body);
     else renderDispatchTab(body);
   }
 
@@ -3367,13 +3465,14 @@ import { loadIslandMap } from "./mapLoader.js";
       targetIsland: String((state.data.config && state.data.config.targetIsland) ?? cloudCur.targetIsland ?? ""),
       taskLinkTitle: String((state.data.config && state.data.config.taskLinkTitle) ?? cloudCur.taskLinkTitle ?? ""),
       taskLinkUrl: String((state.data.config && state.data.config.taskLinkUrl) ?? cloudCur.taskLinkUrl ?? ""),
+      mapSeason: state.data.config?.mapSeason,
       unlockCitadel: nextFlag ? "true" : "false"
     };
     state.data.config = createDraftFromConfig(baseCfg);
     if (state.dispatchDraft) state.dispatchDraft.unlockCitadel = nextFlag;
     syncTeacherSessionUnlockState(nextFlag);
     if (window.CloudConfig && typeof window.CloudConfig.set === "function") {
-      window.CloudConfig.set(baseCfg);
+      window.CloudConfig.set(baseCfg, state.teacher?.teacherId);
     } else {
       document.dispatchEvent(new CustomEvent("ii:config-updated", { detail: { ...baseCfg, unlockCitadel: nextFlag } }));
     }

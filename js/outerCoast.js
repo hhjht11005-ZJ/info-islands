@@ -1,6 +1,8 @@
+import { mapSeasons, seasonId } from "./mapSeasons.js";
+import { createSeasonLayers } from "./seasonLayers.js";
 import { steamRail } from "./steamRail.js";
 // 每次只建置一小組模型。靜態零件合併為單一網格，不另開動畫迴圈。
-export function makeCoast({ THREE:T, root, camera, mergeParts, toyMaterial, pickGeo, pickMaterial, targets, spawnSplash }) {
+export function makeCoast({ THREE:T, root, camera, mergeParts, toyMaterial, pickGeo, pickMaterial, targets, spawnSplash, islandRecords }) {
   const coast = new T.Group();
   coast.name = "outer-coast";
   root.add(coast);
@@ -334,27 +336,45 @@ export function makeCoast({ THREE:T, root, camera, mergeParts, toyMaterial, pick
 
   let previous=-1;
   const idle=fn=>window.requestIdleCallback ? requestIdleCallback(fn,{timeout:250}) : setTimeout(fn,32);
-  function build(deadline) {
-    // 低幀率時不要為每一小組再等待整幀。閒置時間充足才合併工作。
-    const start = performance.now();
-    do {
-      try { jobs.shift()(); }
-      catch(error) { console.warn("外海景物未能完成",error); }
-    } while (jobs.length && deadline?.timeRemaining() > 4 && performance.now() - start < 4);
-    if (jobs.length) idle(build);
-    else {
-      cube.dispose();
-      sphere.dispose();
-      coast.userData.ready=true;
-    }
+  function build(queue,optional=false) {
+    return new Promise((resolve,reject)=>{
+      function step(deadline) {
+        const start=performance.now();
+        while (queue.length) {
+          try { queue.shift()(); }
+          catch(error) {
+            if (optional) return reject(error);
+            console.warn("外海景物未能完成",error);
+          }
+          if (!deadline || deadline.timeRemaining()<=4 || performance.now()-start>=4) break;
+        }
+        if (queue.length) idle(step);
+        else resolve();
+      }
+      idle(step);
+    });
   }
-  idle(build);
+
+  // 等基本場景與列車就緒後才載入所選節慶，不增加原版地圖的模型下載。
+  const seasons=createSeasonLayers({
+    catalog:mapSeasons,
+    context:{T,root,camera,box,egg,cone,mesh,mergeParts,toyMaterial,glow,
+      repeat,pickGeo,pickMaterial,targets,islandRecords,small,reduced},
+    build:queue=>build(queue,true)
+  });
+  build(jobs).then(()=>{
+    coast.userData.ready=true;
+    const sync=cfg=>seasons.select(seasonId(cfg?.mapSeason));
+    document.addEventListener("ii:config-updated",e=>sync(e.detail));
+    sync(window.CloudConfig?.get());
+  });
   return (t,night,dist)=>{
     // 近看中央或主島時收起遠景。外海地標放大時保留。
     const farFromCoast = dist<58 && Math.hypot(camera.position.x,camera.position.z)<56;
     coast.visible=!farFromCoast;
     if (t-previous < 1/(small?24:40)) return;
     updateRail?.(Math.min(.5,t-previous));
+    seasons.update(t,night,dist);
     previous=t;
     time=t;
     if (!farFromCoast) for (const update of actors) update(t,night,dist);

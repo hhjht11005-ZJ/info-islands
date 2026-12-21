@@ -39,7 +39,7 @@ var GLOBAL_LB_HEADER = [
 ];
 
 // 只快取公開的教師代碼與公告。改版號後，並行中的舊讀取也無法覆蓋新設定。
-var BOOT_VERSION_KEY = "public-init-v1";
+var BOOT_VERSION_KEY = "public-init-v2";
 function refreshBootVersion_(cache) {
   var version = Utilities.getUuid();
   cache.put(BOOT_VERSION_KEY, version, 21600);
@@ -1311,12 +1311,16 @@ function adjustStudentWallet_(req) {
 }
 
 /* ---------- 雲端動態公告與任務派發 (Config 分頁) ---------- */
+// 教師手動選擇節慶，舊資料與未支援的版本一律顯示原版。
+var MAP_SEASONS = ["standard", "christmas"];
+
 function defaultConfigObj_() {
   return {
     announcement: "",
     targetIsland: "",
     taskLinkTitle: "",
     taskLinkUrl: "",
+    mapSeason: "standard",
     unlockCitadel: "false"
   };
 }
@@ -1329,6 +1333,7 @@ function getConfigData_(ss) {
   for (var i = 1; i < rows.length; i++) {
     var k = String(rows[i][0] || "").trim();
     var v = String(rows[i][1] || "").trim();
+    if (k === "mapSeason" && MAP_SEASONS.indexOf(v) !== -1) cfg.mapSeason = v;
     if (k === "announcement" || k === "targetIsland" || k === "taskLinkTitle" || k === "taskLinkUrl" || k === "unlockCitadel") {
       cfg[k] = v;
     }
@@ -1342,6 +1347,9 @@ function saveConfig_(req) {
     return { status: "unauthorized", message: auth.message || "密碼錯誤" };
   }
   var incoming = (req.config && typeof req.config === "object") ? req.config : {};
+  if (incoming.mapSeason !== undefined && MAP_SEASONS.indexOf(incoming.mapSeason) === -1) {
+    return { status: "error", message: "不支援此節慶布置" };
+  }
   var prevCfg = getConfigData_(auth.targetSs);
   var rawUnlock = incoming.unlockCitadel !== undefined ? incoming.unlockCitadel : prevCfg.unlockCitadel;
   var unlockFlag = (rawUnlock === true || String(rawUnlock || "").trim().toLowerCase() === "true" || String(rawUnlock || "").trim() === "1") ? "true" : "false";
@@ -1350,6 +1358,7 @@ function saveConfig_(req) {
     targetIsland: String(incoming.targetIsland !== undefined ? incoming.targetIsland : prevCfg.targetIsland || "").trim(),
     taskLinkTitle: String(incoming.taskLinkTitle !== undefined ? incoming.taskLinkTitle : prevCfg.taskLinkTitle || "").trim(),
     taskLinkUrl: String(incoming.taskLinkUrl !== undefined ? incoming.taskLinkUrl : prevCfg.taskLinkUrl || "").trim(),
+    mapSeason: incoming.mapSeason !== undefined ? incoming.mapSeason : prevCfg.mapSeason,
     unlockCitadel: unlockFlag
   };
 
@@ -1362,7 +1371,8 @@ function saveConfig_(req) {
     ["targetIsland", nextCfg.targetIsland],
     ["taskLinkTitle", nextCfg.taskLinkTitle],
     ["taskLinkUrl", nextCfg.taskLinkUrl],
-    ["unlockCitadel", nextCfg.unlockCitadel]
+    ["unlockCitadel", nextCfg.unlockCitadel],
+    ["mapSeason", nextCfg.mapSeason]
   ];
   sh.getRange(2, 1, rows.length, 2).setValues(rows);
   invalidatePublicBoot_();

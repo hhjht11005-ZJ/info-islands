@@ -84,7 +84,7 @@ export function createParkVisitors({
     // 南側兩隻留在鐵路內灣，避開橋下、平交道及主島標籤。
     const home = gap===2 || gap===4
       ? new THREE.Vector3(gap===2 ? 12 : -12,0,23)
-      : polar((gap+.5)*360/7-90,34);
+      : polar(gap===1 ? 10 : (gap+.5)*360/7-90,26);
     const friend=seaFriend("play-seal",home,i*1.61,1.8);
     friend.group.add(seal.clone());
     return friend;
