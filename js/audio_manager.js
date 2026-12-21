@@ -1,9 +1,12 @@
+import { mapSeasons, seasonId } from "./mapSeasons.js";
+import { scores } from "./seasonScores.js";
+
 /**
  * 資訊課程島 — 輕量音訊與背景音樂控制器 (Web Audio API 合成，支援離線與即時互動)
  * ---------------------------------------------------------------
  * 功能：
  * 1. 右上角音訊開關圖示 (#audioToggleBtn) 狀態管理與靜音切換
- * 2. 學生點擊「登入/登島」（ii:login 或點擊 #loginBtn）後自動播放放鬆海島風 BGM
+ * 2. 學生登入後跟隨地圖播放配樂，切換布置不改變音效或靜音狀態
  * 3. 島嶼等級提升時播放清脆升級音效 (playLevelUp)
  * 4. 7 座島滿分、中央聖殿島升起時播放盛大慶祝號角與和弦音效 (playSanctuaryFanfare)
  */
@@ -19,6 +22,9 @@
   let bgmTimer = null;
   let bgmPlaying = false;
   let stepIndex = 0;
+  let season = "standard";
+  let musicGain = null;
+  let nextTime = 0;
 
   // 動森風溫暖五聲音階與七和弦進行 (C Major9 -> F Major7 -> A Minor7 -> G13)
   const CHORD_PROGRESSION = [
@@ -45,7 +51,7 @@
   }
 
   /** 播放溫暖木琴/拇指琴 (Kalimba/Marimba) 單音 */
-  function playKalimbaNote(freq, startTime, duration = 0.65, volume = 0.11) {
+  function playKalimbaNote(freq, startTime, duration = 0.65, volume = 0.11, output = masterGain) {
     if (!ctx || isMuted) return;
     const osc = ctx.createOscillator();
     const subOsc = ctx.createOscillator();
@@ -68,7 +74,7 @@
     osc.connect(gain);
     subOsc.connect(subGain);
     subGain.connect(gain);
-    gain.connect(masterGain);
+    gain.connect(output);
 
     osc.start(startTime);
     subOsc.start(startTime);
@@ -77,7 +83,7 @@
   }
 
   /** 播放柔和海風溫暖襯底和弦 (Warm Pad) */
-  function playWarmPad(rootFreq, chordNotes, startTime, duration = 2.6) {
+  function playWarmPad(rootFreq, chordNotes, startTime, duration = 2.6, output = masterGain) {
     if (!ctx || isMuted) return;
     const freqs = [rootFreq, chordNotes[0] * 0.5, chordNotes[1] * 0.5];
     freqs.forEach((f, idx) => {
@@ -99,64 +105,104 @@
 
       osc.connect(filter);
       filter.connect(gain);
-      gain.connect(masterGain);
+      gain.connect(output);
 
       osc.start(startTime);
       osc.stop(startTime + duration + 0.05);
     });
   }
 
-  function scheduleBgmTick() {
-    if (!bgmPlaying || isMuted) return;
-    const c = ensureContext();
-    if (!c) return;
-
-    const now = c.currentTime + 0.03;
+  function playIslandStep(now) {
     const chordIdx = Math.floor(stepIndex / 8) % CHORD_PROGRESSION.length;
     const beatInBar = stepIndex % 8;
     const chord = CHORD_PROGRESSION[chordIdx];
 
     // 每小節第一拍鋪陳柔和海島和弦襯底
     if (beatInBar === 0) {
-      playWarmPad(chord.root, chord.notes, now, 2.75);
+      playWarmPad(chord.root, chord.notes, now, 2.75, musicGain);
     }
 
     // 輕快放鬆的木琴琶音旋律（偶爾留白製造呼吸感）
     if (beatInBar !== 3 && beatInBar !== 7) {
       const noteIdx = MELODY_PATTERN[stepIndex % MELODY_PATTERN.length];
       const freq = chord.notes[noteIdx % chord.notes.length];
-      playKalimbaNote(freq, now, 0.72, 0.095);
+      playKalimbaNote(freq, now, 0.72, 0.095, musicGain);
     } else if (beatInBar === 7 && stepIndex % 16 === 15) {
       // 小節尾端輕巧高音泛音點綴
-      playKalimbaNote(chord.notes[4] * 1.5, now, 0.55, 0.055);
+      playKalimbaNote(chord.notes[4] * 1.5, now, 0.55, 0.055, musicGain);
     }
+  }
 
+  function tone(freq, time, length, volume, type = "sine", attackFreq = freq) {
+    const voice = ctx.createOscillator();
+    const envelope = ctx.createGain();
+    voice.type = type;
+    voice.frequency.setValueAtTime(attackFreq, time);
+    if (attackFreq !== freq) voice.frequency.exponentialRampToValueAtTime(freq, time + .045);
+    envelope.gain.setValueAtTime(0, time);
+    envelope.gain.linearRampToValueAtTime(volume, time + .009);
+    envelope.gain.exponentialRampToValueAtTime(.0001, time + length);
+    voice.connect(envelope);
+    envelope.connect(musicGain);
+    voice.start(time);
+    voice.stop(time + length + .01);
+  }
+
+  // 只排下一小段。背景分頁恢復時不補播逾時的拍子。
+  function scheduleBgmTick() {
+    if (!musicGain || ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    if (nextTime > now + .16) return;
+    if (nextTime < now) nextTime = now + .03;
+    const score = scores[season];
+    if (score) score.play(stepIndex, nextTime, tone);
+    else playIslandStep(nextTime);
     stepIndex++;
+    nextTime += score?.step ?? .35;
+  }
+
+  function resetMusic() {
+    clearInterval(bgmTimer);
+    bgmTimer = null;
+    if (musicGain) {
+      // 已排程的尾音也經過同一個音量節點，升級等音效仍走主輸出。
+      musicGain.gain.setValueAtTime(musicGain.gain.value, ctx.currentTime);
+      musicGain.gain.linearRampToValueAtTime(0, ctx.currentTime + .04);
+      musicGain = null;
+    }
+    if (!bgmPlaying || isMuted || !ctx) return;
+    musicGain = ctx.createGain();
+    // 鐘琴與撥弦衰減較快，補足與海島長音的音量差。
+    musicGain.gain.value = scores[season] ? 1.75 : 1;
+    musicGain.connect(masterGain);
+    stepIndex = 0;
+    nextTime = ctx.currentTime + .05;
+    scheduleBgmTick();
+    bgmTimer = setInterval(scheduleBgmTick, 100);
   }
 
   function startBGM() {
-    ensureContext();
-    if (bgmPlaying) return;
+    if (!ensureContext() || bgmPlaying) return;
     bgmPlaying = true;
-    if (!isMuted) {
-      scheduleBgmTick();
-    }
-    bgmTimer = setInterval(() => {
-      if (!isMuted && bgmPlaying) {
-        scheduleBgmTick();
-      }
-    }, 350);
+    resetMusic();
     updateToggleUI();
   }
 
   function stopBGM() {
     bgmPlaying = false;
-    if (bgmTimer) {
-      clearInterval(bgmTimer);
-      bgmTimer = null;
-    }
+    resetMusic();
     updateToggleUI();
   }
+
+  function syncSeason(config) {
+    const next = seasonId(config?.mapSeason);
+    if (season === next) return;
+    season = next;
+    resetMusic();
+    updateToggleUI();
+  }
+  document.addEventListener("ii:config-updated", e => syncSeason(e.detail));
+  document.addEventListener("ii:logout", stopBGM);
 
   /** 島嶼等級提升音效：清脆上行琶音 + 閃亮泛音 */
   function playLevelUp() {
@@ -208,17 +254,14 @@
   }
 
   function setMuted(mute) {
+    if (isMuted === Boolean(mute)) return;
     isMuted = Boolean(mute);
     try {
       (window.StudentStorage || localStorage).setItem(STORAGE_KEY, isMuted ? "1" : "0");
     } catch (e) {}
 
-    if (!isMuted) {
-      ensureContext();
-      if (!bgmPlaying) {
-        startBGM();
-      }
-    }
+    if (!isMuted && !bgmPlaying) startBGM();
+    else resetMusic();
     if (masterGain && ctx) {
       masterGain.gain.setTargetAtTime(isMuted ? 0 : 0.65, ctx.currentTime, 0.05);
     }
@@ -234,7 +277,8 @@
     if (!btn) return;
     btn.classList.toggle("is-muted", isMuted);
     btn.setAttribute("aria-pressed", String(!isMuted));
-    btn.title = isMuted ? "點擊開啟背景音樂與音效" : "點擊切換為靜音";
+    btn.title = mapSeasons[season].music + (isMuted ? " · 點擊開啟背景音樂與音效" : " · 點擊切換為靜音");
+    btn.setAttribute("aria-label", btn.title);
     btn.innerHTML = isMuted
       ? `<span class="audio-ico">🔇</span><span class="audio-txt">音效關閉</span>`
       : `<span class="audio-ico">🔊</span><span class="audio-txt">音樂播放中</span>`;
@@ -250,7 +294,7 @@
       updateToggleUI();
     }
 
-    // 1. 學生點擊「登入/登島」按鈕或完成登入事件時，立即解鎖 AudioContext 並播放 BGM
+    // 送出表單時解鎖音訊，登入成功後才播放。
     document.addEventListener("ii:login", () => {
       startBGM();
     });
@@ -259,7 +303,6 @@
     if (loginForm) {
       loginForm.addEventListener("submit", () => {
         ensureContext();
-        startBGM();
       });
     }
 

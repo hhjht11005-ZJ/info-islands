@@ -958,6 +958,7 @@ function buildTeacherDashboardPayload_(ss, teacherPublic, includeWrongLogs) {
     teacher: teacherPublic || null,
     roster: roster,
     students: students,
+    supportedMapSeasons: MAP_SEASONS.slice(),
     config: getConfigData_(ss)
   };
   if (includeWrongLogs === false) dashboard.wrongLogsDeferred = true;
@@ -1312,7 +1313,7 @@ function adjustStudentWallet_(req) {
 
 /* ---------- 雲端動態公告與任務派發 (Config 分頁) ---------- */
 // 教師手動選擇節慶，舊資料與未支援的版本一律顯示原版。
-var MAP_SEASONS = ["standard", "christmas"];
+var MAP_SEASONS = ["standard", "christmas", "lunarNewYear"];
 
 function defaultConfigObj_() {
   return {

@@ -709,7 +709,7 @@ import { loadIslandMap } from "./mapLoader.js";
         <button type="button" class="tc-tab" data-tab="roster" role="tab" aria-selected="false">📋 班級名冊管理</button>
         <button type="button" class="tc-tab" data-tab="wrong" role="tab" aria-selected="false">🎯 班級高頻錯題診斷 Top 3 ＋ 一鍵投影講解</button>
         <button type="button" class="tc-tab" data-tab="dispatch" role="tab" aria-selected="false">📢 公告與任務</button>
-        <button type="button" class="tc-tab" data-tab="season" role="tab" aria-selected="false">🎄 節慶布置</button>
+        <button type="button" class="tc-tab" data-tab="season" role="tab" aria-selected="false">🗓️ 節慶布置</button>
       </nav>
 
       <div class="tc-global-status" id="tcGlobalStatus" role="status" aria-live="polite" hidden></div>
@@ -995,6 +995,8 @@ import { loadIslandMap } from "./mapLoader.js";
       : { roster: [], students: [], wrongLogs: [], config: null };
     state.seasonNotice = null;
     state.hasLoadedDashboard = true;
+    state.supportedMapSeasons = Array.isArray(json.supportedMapSeasons)
+      ? json.supportedMapSeasons : ["standard", "christmas"];
     // 僅在伺服器明確回傳陣列時才更新對應欄位，防止公開 doGet（roster 為 undefined）覆蓋教師私有資料
     state.data = {
       roster: Array.isArray(json.roster)
@@ -1699,20 +1701,21 @@ import { loadIslandMap } from "./mapLoader.js";
     const current = seasonId(config?.mapSeason);
     const selected = state.savingSeason || current;
     const blocked = !supported || !!state.savingSeason;
+    const available = id => state.supportedMapSeasons?.includes(id);
     body.innerHTML = `
       <section class="tc-panel tc-season-panel">
         <div class="tc-panel-head">
           <h3 id="tcSeasonHeading">地圖節慶布置</h3>
           <strong class="tc-season-label">${supported ? "使用中 · " + mapSeasons[current].label : ""}</strong>
         </div>
-        <p class="tc-season-hint">套用後，使用你專屬連結的學生重新整理網頁就能看到。布置會保留到你下次切換，日夜模式與學習進度不受影響。</p>
+        <p class="tc-season-hint">學生重新整理你的專屬連結後，地圖與配樂會一起切換。保留靜音設定、日夜模式與學習進度。</p>
         <form id="tcSeasonForm">
           <fieldset class="tc-seasons" aria-labelledby="tcSeasonHeading" ${blocked ? "disabled" : ""}>
             ${Object.entries(mapSeasons).map(([id, item]) => `
               <label class="tc-season-card">
                 <img src="${previews[`./seasonPreviews/${id}.webp`]}" width="570" height="332" alt="" />
-                <strong><input type="radio" name="mapSeason" value="${id}" ${id === selected ? "checked" : ""} />${item.label}</strong>
-                <small>${item.description}</small>
+                <strong><input type="radio" name="mapSeason" value="${id}" ${id === selected ? "checked" : ""} ${available(id) ? "" : "disabled"} />${item.label}</strong>
+                <small>${item.description}<span class="tc-season-music">${available(id) ? "♫ " + item.music : "更新 GAS 並同步後啟用"}</span></small>
               </label>`).join("")}
           </fieldset>
           <div class="tc-df-actions">
@@ -1738,7 +1741,7 @@ import { loadIslandMap } from "./mapLoader.js";
     form.onsubmit = e => {
       e.preventDefault();
       const id = form.elements.mapSeason.value;
-      if (!blocked && id !== current && seasonId(id) === id) void saveSeason(id);
+      if (!blocked && available(id) && id !== current && seasonId(id) === id) void saveSeason(id);
     };
   }
 

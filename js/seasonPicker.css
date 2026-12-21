@@ -1,10 +1,10 @@
-.tc-season-panel { width: 100%; max-width: 850px; margin: 0 auto; box-sizing: border-box; }
+.tc-season-panel { width: 100%; max-width: 940px; margin: 0 auto; box-sizing: border-box; }
 .tc-season-panel .tc-panel-head { margin-bottom: 6px; }
 .tc-season-panel .tc-season-label { color: #84f5c4; font-size: .9rem; }
 .tc-season-hint { margin: 0 0 16px; color: #c7dff4; line-height: 1.55; font-size: .92rem; }
 .tc-seasons {
   display: grid;
-  grid-template-columns: repeat(2,minmax(0,1fr));
+  grid-template-columns: repeat(3,minmax(0,1fr));
   gap: 14px;
   margin: 0 0 16px;
   padding: 0;
@@ -23,7 +23,9 @@
 .tc-season-card img { width: 100%; height: auto; display: block; }
 .tc-season-card:has(:checked) { border-color: #ffd166; background: #174467; }
 .tc-season-card:focus-within { outline: 3px solid white; outline-offset: 2px; }
-.tc-season-card:hover { border-color: #ffdf8b; }
+.tc-season-music { display: block; margin-top: 4px; color: #ffd982; }
+.tc-season-card:has(input[disabled]) { cursor: default; opacity: .75; }
+.tc-season-card:not(:has(input[disabled])):hover { border-color: #ffdf8b; }
 .tc-season-card strong { display: flex; align-items: center; gap: 8px; padding: 12px 14px 4px; color: white; }
 .tc-season-card input[type=radio] { accent-color: #ffc64f; width: 18px; height: 18px; margin: 0; flex-shrink: 0; }
 .tc-season-card small { display: block; padding: 2px 14px 14px; line-height: 1.5; color: #c8e4ff; }
