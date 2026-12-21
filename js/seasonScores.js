@@ -1,20 +1,40 @@
 // 每格為八分音符，0 留白。用 MIDI 音高記譜，時間交給 AudioContext 排程。
-const bells = [
-  [76, 0, 79, 84, 0, 83], [81, 0, 76, 72, 0, 0],
-  [74, 0, 77, 81, 0, 79], [76, 0, 0, 0, 72, 74],
-  [76, 0, 79, 83, 0, 84], [86, 0, 84, 81, 0, 77],
-  [79, 0, 76, 74, 0, 71], [72, 0, 0, 0, 0, 0],
-  [79, 0, 0, 83, 0, 86], [88, 0, 84, 81, 0, 0],
-  [84, 0, 81, 77, 0, 76], [74, 0, 0, 0, 71, 74],
-  [76, 0, 72, 79, 0, 76], [81, 0, 79, 77, 0, 72],
-  [74, 0, 76, 79, 0, 71], [72, 0, 0, 0, 0, 0]
+// 聖誕版先播放試聽時的編曲。無法取得或解碼音檔時，改用同一首的主旋律。
+function carol(url, bpm, melody, roots) {
+  return {
+    url,
+    step: 30 / bpm,
+    play(i, time, tone) {
+      const beat = i % melody.length;
+      const note = melody[beat];
+      if (note) {
+        const f = hz(note);
+        tone(f, time, .86, .078);
+        tone(f * 2.01, time, .41, .023);
+        tone(f * 3.97, time, .19, .009);
+      }
+      const bassNote = roots[beat];
+      if (bassNote) tone(hz(bassNote), time, .94, .065, "triangle");
+    }
+  };
+}
+
+const jingle = [
+  69,69,69,0, 69,69,69,0, 69,72,65,67, 69,0,0,0,
+  70,70,70,70, 70,69,69,69
 ];
-const waltz = [
-  [48,55,64], [45,52,60], [41,53,60], [48,55,64],
-  [40,52,59], [41,53,60], [43,55,62], [48,55,64],
-  [40,55,59], [45,52,60], [41,53,60], [43,55,62],
-  [48,55,64], [41,53,60], [43,55,62], [48,55,64]
-];
+const day = carol(new URL("./music/jingle-bells.mp3", import.meta.url).href, 116, [
+  ...jingle, 69,67,67,69,67,0,72,0,
+  ...jingle, 72,72,70,67,65,0,0,0
+], { 0:41, 4:48, 8:41, 12:48, 16:46, 20:41, 24:43, 28:48,
+     32:41, 36:48, 40:41, 44:45, 48:46, 52:41, 56:48, 60:41 });
+const night = carol(new URL("./music/we-wish-you-a-merry-christmas.mp3", import.meta.url).href, 138, [
+  62,0, 67,0,67,67,69,67, 66,0,64,0,64,0,
+  69,0,69,69,71,69, 67,0,66,0,62,0,
+  71,0,71,71,72,71, 69,0,67,0,64,64,
+  62,0,62,0,69,0, 66,0,67,0,0,0
+], { 2:43, 8:36, 14:45, 20:38, 26:47, 32:40, 38:38, 46:43 });
+
 // D 宮五聲音階。高低兩句互答，末句以小鼓收尾。
 const parade = [
   [74, 78, 81, 0, 81, 83, 81, 78], [76, 0, 74, 76, 78, 0, 0, 0],
@@ -30,22 +50,7 @@ const bass = [50,45,47,50,47,50,45,50,50,47,50,45,47,45,45,50];
 const hz = note => 440 * 2 ** ((note - 69) / 12);
 
 export const scores = {
-  christmas: {
-    step: 30 / 94,
-    play(i, time, tone) {
-      const bar = Math.floor(i / 6) % bells.length, beat = i % 6;
-      const note = bells[bar][beat];
-      if (note) {
-        const f = hz(note);
-        tone(f, time, 1.26, .072);
-        tone(f * 2.01, time, .61, .022);
-        tone(f * 3.97, time, .19, .009);
-      }
-      if (beat % 2 === 0) {
-        tone(hz(waltz[bar][beat / 2]), time, beat ? .78 : 1.72, beat ? .044 : .074, "triangle");
-      }
-    }
-  },
+  christmas: { ...day, night },
   lunarNewYear: {
     step: 30 / 114,
     play(i, time, tone) {

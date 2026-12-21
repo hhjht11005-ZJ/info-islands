@@ -7,7 +7,8 @@ export const mapSeasons = {
   },
   christmas: {
     label: "聖誕節",
-    music: "聖誕鐘聲",
+    music: "鈴兒響叮噹",
+    nightMusic: "祝你聖誕快樂",
     description: "聖誕樹、麋鹿雪橇、雪人、飄雪與節慶列車",
     load: () => import("./christmas.js").then(module => module.christmas)
   },

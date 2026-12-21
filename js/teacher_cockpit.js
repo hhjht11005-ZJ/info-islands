@@ -1702,6 +1702,9 @@ import { loadIslandMap } from "./mapLoader.js";
     const selected = state.savingSeason || current;
     const blocked = !supported || !!state.savingSeason;
     const available = id => state.supportedMapSeasons?.includes(id);
+    const musicLabel = item => item.nightMusic
+      ? `☀️ 白天 · ${item.music}<br>🌙 夜晚 · ${item.nightMusic}`
+      : "♫ " + item.music;
     body.innerHTML = `
       <section class="tc-panel tc-season-panel">
         <div class="tc-panel-head">
@@ -1715,7 +1718,7 @@ import { loadIslandMap } from "./mapLoader.js";
               <label class="tc-season-card">
                 <img src="${previews[`./seasonPreviews/${id}.webp`]}" width="570" height="332" alt="" />
                 <strong><input type="radio" name="mapSeason" value="${id}" ${id === selected ? "checked" : ""} ${available(id) ? "" : "disabled"} />${item.label}</strong>
-                <small>${item.description}<span class="tc-season-music">${available(id) ? "♫ " + item.music : "更新 GAS 並同步後啟用"}</span></small>
+                <small>${item.description}<span class="tc-season-music">${available(id) ? musicLabel(item) : "更新 GAS 並同步後啟用"}</span></small>
               </label>`).join("")}
           </fieldset>
           <div class="tc-df-actions">

@@ -15198,6 +15198,7 @@ export function initIslandMap() {
 
   function applyDayNightTheme(nightMode) {
     isNight = !!nightMode;
+    document.dispatchEvent(new CustomEvent("ii:day-night-changed", { detail: { isNight } }));
     if (oceanEnv) oceanEnv.setNight(isNight);
 
     toggleBtn.classList.toggle("is-night", isNight);
