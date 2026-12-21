@@ -28,9 +28,10 @@ function system() {
  const post=req=>gas.dispatchPost_(structuredClone(req));
  const requests=[];
  let drop=false,hold=false,previous=null;
- const load=(search='',isolatedStorage)=>{
+ const load=(search='',isolatedStorage,transport)=>{
  const window={location:{search},APP_CONFIG:{API_URL:'',LEADERBOARD_URL:'local_mock'}};
  const ctx=vm.createContext({window,console:{log(){},warn(){},error:console.error},localStorage:isolatedStorage?storageFor(isolatedStorage):localStorage,document:new EventTarget(),CustomEvent,setTimeout,clearTimeout,URLSearchParams,AbortController,fetch:async(_u,opt)=>{
+ if(transport)return transport(_u,opt);
  const req=JSON.parse(opt.body);requests.push(req);
  if(drop && (!req.action || req.action === 'save_avatar'))throw Error('offline');
  if(hold && !req.action){previous=req;return {ok:true,json:async()=>({status:'ok'})}}
