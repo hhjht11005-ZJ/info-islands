@@ -452,6 +452,19 @@ async function run() {
     assert.deepEqual(retryEvents, [1, 2]);
     assert.equal(attempt, 3);
 
+    // GAS + Store: change_student_pin rotates token, invalidates cache, rejects old PIN
+    const oldTok = retryClient.S.profile.studentToken;
+    assert.equal((await retryClient.S.changeStudentPin({ currentPin: '0000', newPin: '9876' })).ok, false);
+    assert.equal((await retryClient.S.changeStudentPin({ currentPin: '8888', newPin: '8888' })).ok, false);
+    const chg = await retryClient.S.changeStudentPin({ currentPin: '8888', newPin: '9876' });
+    assert.equal(chg.ok, true, chg.msg);
+    assert.notEqual(retryClient.S.profile.studentToken, oldTok);
+    assert.equal(api({ action: 'save_avatar', teacherId: tid, grade: 7, className: '701', seat: '2', name: '已有帳號', studentToken: oldTok, avatar: { presetLocked: true } }).status, 'student_session_expired');
+    assert.equal(api({ action: 'student_login', teacherId: tid, grade: 7, className: '701', seat: '2', name: '已有帳號', pinCode: '8888' }).status, 'invalid_pin');
+    const afterPinChange = api({ action: 'student_login', teacherId: tid, grade: 7, className: '701', seat: '2', name: '已有帳號', pinCode: '9876' });
+    assert.equal(afterPinChange.status, 'ok');
+    assert.equal(afterPinChange.student.studentToken, retryClient.S.profile.studentToken);
+
     // Frontend: fetchGasBoot caches in localStorage for 5 min and bypasses on force: true
     const bootStorage = new Map([['island_teacher_id', tid]]);
     let bootFetchCalls = 0;

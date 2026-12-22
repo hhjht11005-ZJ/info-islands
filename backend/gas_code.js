@@ -599,11 +599,12 @@ function dispatchPost_(req) {
   if (req.action === "save_config") return saveConfig_(req);
 
   if (req.action === "student_login") return studentLogin_(req);
-  var isStudentWrite = req.action === "save_avatar" || req.action === "login" || req.action === "submit" || (req.className !== undefined && req.seat !== undefined && req.name !== undefined);
+  var isStudentWrite = req.action === "change_student_pin" || req.action === "save_avatar" || req.action === "login" || req.action === "submit" || (req.className !== undefined && req.seat !== undefined && req.name !== undefined);
   if (isStudentWrite) {
     var denied = authorizeStudentWrite_(req);
     if (denied) return denied;
   }
+  if (req.action === "change_student_pin") return changeStudentPin_(req);
   if (req.action === "save_avatar") return saveStudentAvatar_(req);
   if (req.action === "login" || req.action === "submit") return route_(req);
   if (req.className !== undefined && req.seat !== undefined && req.name !== undefined) {
@@ -1261,6 +1262,50 @@ function studentLogin_(req, context) {
       }
     };
   }, true);
+}
+
+function changeStudentPin_(req) {
+  var currentPin = String(req.currentPin || "").trim();
+  var newPin = String(req.newPin || "").trim();
+  if (currentPin.length < 4 || currentPin.length > 6) {
+    return { status: "error", message: "請輸入 4~6 碼原本的驗證碼" };
+  }
+  if (newPin.length < 4 || newPin.length > 6) {
+    return { status: "error", message: "請輸入 4~6 碼新的驗證碼" };
+  }
+  if (currentPin === newPin) {
+    return { status: "error", message: "新驗證碼不可與原本相同" };
+  }
+
+  var ctx = resolveStudentContext_(req);
+  if (ctx.error) return { status: "error", message: ctx.error };
+  var ss = ctx.targetSs;
+  var className = String(req.className || req.cls || "").trim();
+  var seatNum = Number(req.seat);
+  var grade = parseGrade_(req.grade, className);
+  var studentKey = grade + "_" + className + "_" + seatNum;
+
+  var lbSh = leaderboardSheetOn_(ss);
+  var hit = findLeaderboardRowByKey_(lbSh, studentKey);
+  var existingPin = hit ? String(hit.row[8] || "").trim() : "";
+  if (!hit || !existingPin) {
+    return { status: "error", message: "找不到學生驗證碼資料，請重新登入" };
+  }
+  if (!verifyStudentPin_(currentPin, existingPin)) {
+    return { status: "invalid_pin", message: "原本的驗證碼不正確，請重新輸入" };
+  }
+
+  var ts = now_();
+  lbSh.getRange(hit.rowNum, 9).setNumberFormat("@");
+  lbSh.getRange(hit.rowNum, 8, 1, 2).setValues([[ts, hashStudentPin_(newPin)]]);
+
+  var aSh = sheetOn_(ss, "StudentAccess", ["學生識別鍵", "登入憑證"]);
+  deleteMatchingRowsReverse_(aSh, function (row) { return String(row[0]) === studentKey; });
+  var nextToken = Utilities.getUuid();
+  aSh.appendRow([studentKey, nextToken]);
+
+  invalidateStudentLoginCache_(ctx.teacherId, studentKey, { access: true, flush: true });
+  return { status: "ok", studentToken: nextToken };
 }
 
 /* 每次測驗獨立保存，避免登入時推算分數。 */

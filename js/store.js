@@ -1629,6 +1629,43 @@
       }
       return { ok: true, isNewPin: !!(loginRes && loginRes.isNewPin), student: loginRes && loginRes.student };
     },
+    async changeStudentPin({ currentPin, newPin }) {
+      const p = Store.profile;
+      const lbUrl = getLeaderboardUrl();
+      if (!p || !lbUrl) return { ok: false, status: "error", msg: "請先登入雲端帳號" };
+      const cur = String(currentPin || "").trim();
+      const next = String(newPin || "").trim();
+      if (cur.length < 4 || cur.length > 6) return { ok: false, status: "error", msg: "請輸入 4~6 碼原本的驗證碼" };
+      if (next.length < 4 || next.length > 6) return { ok: false, status: "error", msg: "請輸入 4~6 碼新的驗證碼" };
+      if (cur === next) return { ok: false, status: "error", msg: "新驗證碼不可與原本相同" };
+      const tid = getTeacherId();
+      try {
+        const res = await postGasJson(lbUrl, {
+          action: "change_student_pin",
+          grade: String(parseGradeFromCls(p)),
+          className: String(p.cls),
+          seat: String(p.seat),
+          name: p.name,
+          studentToken: p.studentToken,
+          currentPin: cur,
+          newPin: next,
+          ...(tid ? { teacherId: tid } : {})
+        }, GAS_LOGIN_TIMEOUT_MS);
+        if (res && res.status === "ok") {
+          if (res.studentToken && Store.profile && studentKey(Store.profile) === studentKey(p)) {
+            Store.profile = { ...Store.profile, studentToken: String(res.studentToken) };
+            ls.set(PROFILE, Store.profile);
+          }
+          return { ok: true, msg: "驗證碼已修改成功！" };
+        }
+        return { ok: false, status: (res && res.status) || "error", msg: (res && res.message) || "修改驗證碼失敗" };
+      } catch (e) {
+        if (e && e.name === "AbortError") {
+          return { ok: false, status: "timeout", msg: "⏳ 雲端伺服器回應逾時，請稍候重試" };
+        }
+        return { ok: false, status: "network_error", msg: "無法連線至驗證伺服器：" + e.message };
+      }
+    },
     logout() {
       const prevProfile = Store.profile;
       Store.profile = null;

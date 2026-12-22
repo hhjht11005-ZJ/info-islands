@@ -1,0 +1,14 @@
+{
+  "name": "info-islands-cf-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply info-islands-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply info-islands-db --remote"
+  },
+  "devDependencies": {
+    "wrangler": "^4.14.0"
+  }
+}

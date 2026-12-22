@@ -469,6 +469,7 @@
       : `👤`;
     chip.innerHTML = `<span class="who" id="userChipProfile" title="點擊開啟角色更衣室與學習成果">${miniSvg} <span class="who-txt"><b>${esc(p.name)}</b> <small>${p.cls[0] === "7" ? "七" : p.cls[0] === "8" ? "八" : "九"}年${+p.cls.slice(1)}班 ${p.seat}號</small></span></span>
       ${pend ? `<span class="pend" title="有 ${pend} 筆成績尚未同步,稍後會自動補送">⏳${pend}</span>` : ""}
+      ${hasLbSync ? `<button type="button" class="link" id="changePinBtn" title="修改個人驗證碼">🔑改密碼</button>` : ""}
       <button class="link" id="logoutBtn">登出</button>`;
     const profileEl = $("#userChipProfile", chip);
     if (profileEl) {
@@ -476,15 +477,169 @@
         if (window.Results && typeof window.Results.open === "function") window.Results.open();
       };
     }
+    const changePinBtn = $("#changePinBtn", chip);
+    if (changePinBtn) {
+      changePinBtn.onclick = () => openChangePinModal();
+    }
     $("#logoutBtn").onclick = () => {
       Store.logout();
       renderChip();
       form.reset();
       resetPinSetupState();
+      closeChangePinModal();
       show();
       document.dispatchEvent(new CustomEvent("ii:logout"));
     };
   }
+
+  const changePinModal = document.createElement("div");
+  changePinModal.id = "changePinModal";
+  changePinModal.className = "modal-wrap";
+  changePinModal.innerHTML = `
+    <div class="modal change-pin-modal" role="dialog" aria-modal="true" aria-labelledby="changePinTitle">
+      <button type="button" class="close" id="changePinClose" aria-label="關閉">✕</button>
+      <h2 id="changePinTitle">🔑 修改個人驗證碼</h2>
+      <p class="sub" id="changePinSub"></p>
+      <form id="changePinForm" novalidate>
+        <label class="cp-field">
+          <span>目前驗證碼</span>
+          <div class="pin-input-wrap">
+            <input type="password" id="cpCurrentPin" maxlength="6" autocomplete="current-password" placeholder="輸入目前的 4~6 碼驗證碼" required />
+            <button type="button" class="pin-eye-btn" id="cpCurrentEye" aria-label="顯示或隱藏目前驗證碼" aria-pressed="false">👁️</button>
+          </div>
+        </label>
+        <label class="cp-field">
+          <span>新驗證碼（4~6 碼）</span>
+          <div class="pin-input-wrap">
+            <input type="password" id="cpNewPin" maxlength="6" autocomplete="new-password" placeholder="輸入 4~6 碼新驗證碼" required />
+            <button type="button" class="pin-eye-btn" id="cpNewEye" aria-label="顯示或隱藏新驗證碼" aria-pressed="false">👁️</button>
+          </div>
+        </label>
+        <label class="cp-field">
+          <span>確認新驗證碼</span>
+          <div class="pin-input-wrap">
+            <input type="password" id="cpConfirmPin" maxlength="6" autocomplete="new-password" placeholder="再次輸入新驗證碼" required />
+            <button type="button" class="pin-eye-btn" id="cpConfirmEye" aria-label="顯示或隱藏確認驗證碼" aria-pressed="false">👁️</button>
+          </div>
+        </label>
+        <p class="cp-err" id="cpErr" role="alert"></p>
+        <div class="cp-actions">
+          <button type="button" class="btn-ghost" id="cpCancelBtn">取消</button>
+          <button type="submit" class="btn-primary" id="cpSubmitBtn">✅ 確認修改</button>
+        </div>
+      </form>
+    </div>`;
+  document.body.appendChild(changePinModal);
+
+  const cpForm = $("#changePinForm", changePinModal);
+  const cpSub = $("#changePinSub", changePinModal);
+  const cpCurrent = $("#cpCurrentPin", changePinModal);
+  const cpNew = $("#cpNewPin", changePinModal);
+  const cpConfirm = $("#cpConfirmPin", changePinModal);
+  const cpErr = $("#cpErr", changePinModal);
+  const cpSubmit = $("#cpSubmitBtn", changePinModal);
+  let cpBusy = false;
+
+  bindEyeToggle("#cpCurrentEye", cpCurrent);
+  bindEyeToggle("#cpNewEye", cpNew);
+  bindEyeToggle("#cpConfirmEye", cpConfirm);
+
+  function closeChangePinModal() {
+    changePinModal.classList.remove("show");
+    if (cpForm) cpForm.reset();
+    if (cpErr) cpErr.textContent = "";
+    [cpCurrent, cpNew, cpConfirm].forEach((el) => { if (el) el.type = "password"; });
+    ["#cpCurrentEye", "#cpNewEye", "#cpConfirmEye"].forEach((sel) => {
+      const eye = $(sel, changePinModal);
+      if (eye) {
+        eye.textContent = "👁️";
+        eye.setAttribute("aria-pressed", "false");
+      }
+    });
+  }
+
+  function openChangePinModal() {
+    const p = Store.profile;
+    if (!p) { show(); return; }
+    if (cpSub) {
+      cpSub.textContent = `${p.cls} 班 ${p.seat} 號 ${p.name}（修改後，下次登入請使用新驗證碼）`;
+    }
+    if (cpErr) cpErr.textContent = "";
+    changePinModal.classList.add("show");
+    setTimeout(() => { if (cpCurrent) cpCurrent.focus(); }, 40);
+  }
+
+  $("#changePinClose", changePinModal).onclick = closeChangePinModal;
+  $("#cpCancelBtn", changePinModal).onclick = closeChangePinModal;
+  changePinModal.addEventListener("click", (ev) => {
+    if (ev.target === changePinModal) closeChangePinModal();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && changePinModal.classList.contains("show")) closeChangePinModal();
+  });
+  document.addEventListener("ii:logout", closeChangePinModal);
+
+  cpForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (cpBusy) return;
+    const currentPin = String(cpCurrent.value || "").trim();
+    const newPin = String(cpNew.value || "").trim();
+    const confirmPin = String(cpConfirm.value || "").trim();
+    cpErr.textContent = "";
+
+    if (currentPin.length < 4 || currentPin.length > 6) {
+      cpErr.textContent = "請輸入 4~6 碼目前的驗證碼";
+      cpCurrent.focus();
+      return;
+    }
+    if (newPin.length < 4 || newPin.length > 6) {
+      cpErr.textContent = "新驗證碼長度須為 4~6 碼";
+      cpNew.focus();
+      return;
+    }
+    if (newPin !== confirmPin) {
+      cpErr.textContent = "兩次輸入的新驗證碼不一致";
+      cpConfirm.focus();
+      return;
+    }
+    if (currentPin === newPin) {
+      cpErr.textContent = "新驗證碼不可與原本相同";
+      cpNew.focus();
+      return;
+    }
+
+    cpBusy = true;
+    cpSubmit.disabled = true;
+    cpSubmit.textContent = "⏳ 更新中...";
+    try {
+      const res = await Store.changeStudentPin({ currentPin, newPin });
+      if (res && res.ok) {
+        closeChangePinModal();
+        if (window.AvatarSystem && typeof window.AvatarSystem.toast === "function") {
+          window.AvatarSystem.toast("🔑 個人驗證碼已修改成功！下次登入請使用新驗證碼。", "ok", 3200);
+        }
+        return;
+      }
+      if (res && res.status === "student_session_expired") {
+        closeChangePinModal();
+        Store.logout();
+        renderChip();
+        show();
+        if (err) err.textContent = res.msg || "登入已失效，請重新登入";
+        return;
+      }
+      cpErr.textContent = (res && res.msg) || "修改驗證碼失敗，請稍後再試";
+      if (res && res.status === "invalid_pin") {
+        cpCurrent.focus();
+        cpCurrent.select();
+      }
+    } finally {
+      cpBusy = false;
+      cpSubmit.disabled = false;
+      cpSubmit.textContent = "✅ 確認修改";
+    }
+  });
+
   document.addEventListener("ii:synced", renderChip);
   document.addEventListener("ii:avatar-changed", renderChip);
   document.addEventListener("ii:login", renderChip);
