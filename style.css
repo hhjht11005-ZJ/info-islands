@@ -4809,6 +4809,34 @@ body.has-teacher-cockpit-dock .cloud-task-card { bottom: 76px; }
   justify-content: center;
   cursor: pointer;
 }
+.tc-login-prep-box {
+  margin-top: 12px;
+  gap: 10px;
+}
+.tc-login-prep-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tc-login-prep-select,
+.tc-login-prep-input {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(148, 163, 184, 0.34);
+  background: rgba(4, 16, 32, 0.82);
+  color: #f8fafc;
+  font-size: 0.86rem;
+}
+.tc-login-prep-input {
+  width: 170px;
+}
+.tc-login-prep-select:focus,
+.tc-login-prep-input:focus {
+  outline: none;
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
+}
 .tc-roster-preview-wrap {
   display: flex;
   flex-direction: column;

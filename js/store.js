@@ -932,6 +932,15 @@
     return data;
   }
 
+  const isTransientGasError = (error) => {
+    if (!error) return false;
+    return error.name === "AbortError" ||
+      error.name === "TypeError" || error instanceof TypeError ||
+      error.name === "SyntaxError" || error instanceof SyntaxError ||
+      /^伺服器回應 (429|500|502|503|504)$/.test(String(error.message || "")) ||
+      /^HTTP (429|500|502|503|504)$/.test(String(error.message || ""));
+  };
+
   // 全班登入時採有期限的隨機退避，避免每個瀏覽器同時重新搶鎖。
   async function postStudentLogin(url, payload, teacherId) {
     const deadline = Date.now() + 120000;
@@ -941,19 +950,47 @@
       if (Date.now() >= deadline) return { status: "busy", message: "登入人數較多，請稍候再試" };
       try {
         const result = await postGasJson(url, payload, Math.min(GAS_LOGIN_TIMEOUT_MS, deadline - Date.now()));
-        const lockTimedOut = result?.status === "error" &&
-          /Lock timeout: another process was holding the lock for too long/i.test(String(result.message || result.error || ""));
-        if (result?.status !== "busy" && !lockTimedOut) return result;
+        const retryableServerErr = result?.status === "error" &&
+          /Lock timeout|Too many simultaneous|Service invoked too many times|服務被調用次數過多/i.test(String(result.message || result.error || ""));
+        if (result?.status !== "busy" && !retryableServerErr) return result;
       } catch (error) {
         if (Date.now() >= deadline) throw error;
-        // 回覆遺失時可安全以同一驗證碼重試，後端重新檢查既有帳號。
-        if (error.name !== "AbortError" && !(error instanceof TypeError) &&
-            !/^伺服器回應 (429|502|503|504)$/.test(error.message)) throw error;
+        // 回覆遺失或 GAS 滿載回傳 HTML 錯誤頁時，可安全以同一驗證碼重試。
+        if (!isTransientGasError(error)) throw error;
       }
       if (Date.now() >= deadline) return { status: "busy", message: "登入人數較多，請稍候再試" };
       attempt++;
-      await new Promise(resolve => setTimeout(resolve, Math.min(deadline - Date.now(), 800 + Math.random() * Math.min(6000, 1200 * attempt))));
+      if (typeof document !== "undefined" && typeof document.dispatchEvent === "function") {
+        document.dispatchEvent(new CustomEvent("ii:login-retry", { detail: { attempt } }));
+      }
+      const waitMs = attempt === 1
+        ? 300 + Math.random() * 1400
+        : 500 + Math.random() * Math.min(5000, 1000 * attempt);
+      await new Promise(resolve => setTimeout(resolve, Math.min(deadline - Date.now(), waitMs)));
     }
+  }
+
+  const GAS_BOOT_LOCAL_TTL_MS = 5 * 60 * 1000;
+  const gasBootCacheKey = (tid) => `ii:gas_boot_v1:${tid || "DEFAULT"}`;
+  function readLocalGasBoot(tid) {
+    try {
+      const raw = localStorage.getItem(gasBootCacheKey(tid));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !(Date.now() - Number(parsed.ts) < GAS_BOOT_LOCAL_TTL_MS)) return null;
+      const data = parsed.data;
+      if (!data || data.status !== "ok") return null;
+      if (!Array.isArray(data.teachersList) || data.teachersList.length === 0) return null;
+      if (tid && String(data.currentTeacher?.teacherId || "").trim() !== tid) return null;
+      return data;
+    } catch {
+      return null;
+    }
+  }
+  function saveLocalGasBoot(tid, data) {
+    try {
+      localStorage.setItem(gasBootCacheKey(tid), JSON.stringify({ ts: Date.now(), data }));
+    } catch {}
   }
 
   async function fetchGasBoot(explicitTeacherId, { force = false } = {}) {
@@ -962,6 +999,28 @@
     const tid = explicitTeacherId !== undefined ? String(explicitTeacherId || "").trim() : getTeacherId();
     if (!force && lastGasBoot && lastBootTeacherKey === tid) {
       return lastGasBoot;
+    }
+    if (!force) {
+      const cachedBoot = readLocalGasBoot(tid);
+      if (cachedBoot) {
+        const serverTeacher = (cachedBoot.currentTeacher && typeof cachedBoot.currentTeacher === "object")
+          ? cachedBoot.currentTeacher
+          : ((cachedBoot.teacherInfo && typeof cachedBoot.teacherInfo === "object") ? cachedBoot.teacherInfo : null);
+        applyTeacherDirectoryUpdate(cachedBoot.teachersList, serverTeacher, tid);
+        if (tid === getTeacherId()) {
+          if (cachedBoot.config) saveCachedConfig(tid, cachedBoot.config);
+          lastGasBoot = cachedBoot;
+          lastBootTeacherKey = tid;
+        }
+        document.dispatchEvent(new CustomEvent("ii:gas-boot", {
+          detail: {
+            teacherId: tid,
+            teachersList: cachedTeachersList.slice(),
+            currentTeacher: cachedCurrentTeacher
+          }
+        }));
+        return cachedBoot;
+      }
     }
     if (!force && inflightBoot && inflightBootTeacherKey === tid) {
       return inflightBoot;
@@ -975,13 +1034,24 @@
 
     const startedAtRevision = configRevision;
     inflightBootTeacherKey = tid;
+    const fetchBootOnce = async () => {
+      const res = await fetchWithTimeout(reqUrl, { cache: "no-store" }, GAS_BOOT_TIMEOUT_MS);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (!json || json.status !== "ok") {
+        throw new Error((json && json.message) || "GAS Boot 回應格式錯誤");
+      }
+      return json;
+    };
     const run = (async () => {
       try {
-        const res = await fetchWithTimeout(reqUrl, { cache: "no-store" }, GAS_BOOT_TIMEOUT_MS);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
-        if (!json || json.status !== "ok") {
-          throw new Error((json && json.message) || "GAS Boot 回應格式錯誤");
+        let json;
+        try {
+          json = await fetchBootOnce();
+        } catch (err) {
+          if (!isTransientGasError(err)) throw err;
+          await new Promise(resolve => setTimeout(resolve, 600 + Math.random() * 1400));
+          json = await fetchBootOnce();
         }
         if (tid !== getTeacherId()) return null;
         if (startedAtRevision !== configRevision) json.config = getCachedConfig(tid);
@@ -993,6 +1063,7 @@
           if (json.config) saveCachedConfig(tid, json.config);
           lastGasBoot = json;
           lastBootTeacherKey = tid;
+          saveLocalGasBoot(tid, json);
         }
         document.dispatchEvent(new CustomEvent("ii:gas-boot", {
           detail: {

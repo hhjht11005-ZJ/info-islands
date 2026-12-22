@@ -353,7 +353,12 @@ const loadQRCode = () => (qrCodeLibPromise ??= import("qrcode").then(m => m.defa
     rosterDraftText: "",
     rosterParsed: { entries: [], classes: [], warnings: [], sourceLabel: "" },
     rosterSaving: false,
-    rosterStatus: { text: "", kind: "" }
+    rosterStatus: { text: "", kind: "" },
+    precreatePinMode: "class_seat",
+    precreateCustomPin: "",
+    precreateClass: "",
+    precreateBusy: false,
+    precreateStatus: { text: "", kind: "" }
   };
   let luckyTimer = null;
 
@@ -3245,6 +3250,35 @@ const loadQRCode = () => (qrCodeLibPromise ??= import("qrcode").then(m => m.defa
         </div>
         <p class="tc-df-status tc-roster-status${statusObj.kind ? ` ${esc(statusObj.kind)}` : ""}" id="tcRosterStatus" role="status" aria-live="polite">${esc(statusObj.text || "")}</p>
 
+        <div class="tc-roster-method tc-login-prep-box">
+          <div class="tc-rm-head">
+            <strong>🚀 百人同時登入加速準備（課前預建帳號與快取預熱）</strong>
+            <small>課前先為名冊預建帳號並預熱雲端登入快取，全班即可直接透過記憶體快取並行驗證、免排隊搶鎖（已設定過驗證碼的學生不會被覆蓋）。</small>
+          </div>
+          <div class="tc-login-prep-row">
+            <select id="tcPrecreateClass" class="tc-login-prep-select" aria-label="預建班級範圍">
+              <option value=""${!state.precreateClass ? " selected" : ""}>全部已上傳班級 (${curRoster.length}人)</option>
+              ${curClasses.map((c) => `<option value="${esc(c)}"${state.precreateClass === c ? " selected" : ""}>${esc(c)} 班 (${curClassCounts.get(c)}人)</option>`).join("")}
+            </select>
+            <select id="tcPrecreatePinMode" class="tc-login-prep-select" aria-label="初始驗證碼規則">
+              <option value="class_seat"${state.precreatePinMode !== "custom" ? " selected" : ""}>班級＋兩碼座號（5碼，如 70103，每人不同）</option>
+              <option value="custom"${state.precreatePinMode === "custom" ? " selected" : ""}>自訂統一初始驗證碼（4~6碼）</option>
+            </select>
+            ${state.precreatePinMode === "custom"
+              ? `<input id="tcPrecreateCustomPin" class="tc-login-prep-input" type="text" maxlength="6" placeholder="輸入 4~6 碼初始驗證碼" value="${esc(state.precreateCustomPin || "")}" />`
+              : ""}
+          </div>
+          <div class="tc-roster-actions">
+            <button type="button" id="tcPrecreateBtn" class="btn-primary tc-roster-save-btn"${state.precreateBusy || curRoster.length === 0 ? " disabled" : ""}>
+              ${state.precreateBusy ? "⏳ 處理中…" : "⚡ 一鍵預建名冊帳號並預熱快取"}
+            </button>
+            <button type="button" id="tcWarmCacheBtn" class="tc-icon-btn"${state.precreateBusy ? " disabled" : ""}>
+              🔥 重新預熱雲端登入快取（6小時）
+            </button>
+          </div>
+          <p class="tc-df-status tc-roster-status${state.precreateStatus && state.precreateStatus.kind ? ` ${esc(state.precreateStatus.kind)}` : ""}" id="tcPrecreateStatus" role="status" aria-live="polite">${esc((state.precreateStatus && state.precreateStatus.text) || "")}</p>
+        </div>
+
         ${renderSavedRosterPreviewHtml(curRoster, curClasses)}
       </section>
     `;
@@ -3377,6 +3411,107 @@ const loadQRCode = () => (qrCodeLibPromise ??= import("qrcode").then(m => m.defa
       showToast("❌ 名冊寫入雲端失敗，資料未儲存！", "warn", 3500);
     } finally {
       state.rosterSaving = false;
+      renderMainBody();
+    }
+  }
+
+  async function executePrecreateAccounts() {
+    if (state.precreateBusy) return;
+    const teacherSession = getTeacherSession();
+    if (!teacherSession || !teacherSession.sessionToken) {
+      clearTeacherSession();
+      state.precreateStatus = { text: "❌ 教師驗證已逾時或憑證遺失，請重新登入後再試。", kind: "err" };
+      renderMainBody();
+      return;
+    }
+    const mode = state.precreatePinMode === "custom" ? "custom" : "class_seat";
+    const customPin = String(state.precreateCustomPin || "").trim();
+    if (mode === "custom" && (customPin.length < 4 || customPin.length > 6)) {
+      state.precreateStatus = { text: "⚠️ 請輸入 4~6 碼自訂初始驗證碼", kind: "err" };
+      renderMainBody();
+      return;
+    }
+    state.precreateBusy = true;
+    state.precreateStatus = { text: "⏳ 正在批次預建學生帳號並預熱雲端登入快取，請稍候…", kind: "" };
+    renderMainBody();
+    try {
+      const res = await postGasAction({
+        action: "precreate_student_accounts",
+        teacherId: String(teacherSession.teacherId || "").trim(),
+        account: String(teacherSession.account || "").trim(),
+        sessionToken: String(teacherSession.sessionToken || "").trim(),
+        defaultPinMode: mode,
+        ...(mode === "custom" ? { customPin } : {}),
+        ...(state.precreateClass ? { targetClass: state.precreateClass } : {})
+      }, 30000);
+      if (!res || typeof res !== "object") throw new Error("後端未回傳有效的 JSON 格式回應");
+      if (res.status === "unauthorized") {
+        clearTeacherSession();
+        throw new Error((res.message || "教師驗證失敗") + "，請重新登入");
+      }
+      if (res.status !== "ok") {
+        throw new Error(res.message || res.error || "預建帳號失敗");
+      }
+      const msg = `✅ 預建完成！新增 ${res.createdCount || 0} 人、補設驗證碼 ${res.updatedPinCount || 0} 人、保留既有 ${res.skippedExistingCount || 0} 人，已預熱 ${res.warmedCount || 0} 筆快取（6 小時）。`;
+      state.precreateStatus = { text: msg, kind: "ok" };
+      showToast(`⚡ 已預熱 ${res.warmedCount || 0} 筆學生登入快取`, "ok", 3400);
+      if ((res.createdCount || 0) > 0 || (res.updatedPinCount || 0) > 0) {
+        try {
+          const refreshed = await fetchTeacherDashboard(teacherSession.sessionToken, teacherSession);
+          if (refreshed && refreshed.status === "ok") applyDashboardData(refreshed);
+        } catch {}
+      }
+    } catch (err) {
+      state.precreateStatus = {
+        text: `❌ 預建帳號失敗：${(err && err.message) || "請檢查網路連線或 GAS 部署"}`,
+        kind: "err"
+      };
+      showToast("❌ 預建帳號失敗", "warn", 3200);
+      throw err;
+    } finally {
+      state.precreateBusy = false;
+      renderMainBody();
+    }
+  }
+
+  async function executeWarmLoginCache() {
+    if (state.precreateBusy) return;
+    const teacherSession = getTeacherSession();
+    if (!teacherSession || !teacherSession.sessionToken) {
+      clearTeacherSession();
+      state.precreateStatus = { text: "❌ 教師驗證已逾時或憑證遺失，請重新登入後再試。", kind: "err" };
+      renderMainBody();
+      return;
+    }
+    state.precreateBusy = true;
+    state.precreateStatus = { text: "⏳ 正在重新預熱雲端登入快取，請稍候…", kind: "" };
+    renderMainBody();
+    try {
+      const res = await postGasAction({
+        action: "warm_login_cache",
+        teacherId: String(teacherSession.teacherId || "").trim(),
+        account: String(teacherSession.account || "").trim(),
+        sessionToken: String(teacherSession.sessionToken || "").trim()
+      }, 30000);
+      if (!res || typeof res !== "object") throw new Error("後端未回傳有效的 JSON 格式回應");
+      if (res.status === "unauthorized") {
+        clearTeacherSession();
+        throw new Error((res.message || "教師驗證失敗") + "，請重新登入");
+      }
+      if (res.status !== "ok") {
+        throw new Error(res.message || res.error || "快取預熱失敗");
+      }
+      const msg = `🔥 已重新預熱 ${res.warmedCount || 0} 位學生登入快取與 ${res.rosterCount || 0} 筆名冊（有效 6 小時）。`;
+      state.precreateStatus = { text: msg, kind: "ok" };
+      showToast(`🔥 已預熱 ${res.warmedCount || 0} 位學生登入快取`, "ok", 3200);
+    } catch (err) {
+      state.precreateStatus = {
+        text: `❌ 快取預熱失敗：${(err && err.message) || "請檢查網路連線或 GAS 部署"}`,
+        kind: "err"
+      };
+      showToast("❌ 快取預熱失敗", "warn", 3200);
+    } finally {
+      state.precreateBusy = false;
       renderMainBody();
     }
   }
@@ -4009,6 +4144,35 @@ const loadQRCode = () => (qrCodeLibPromise ??= import("qrcode").then(m => m.defa
       return;
     }
 
+    if (target.closest("#tcPrecreateBtn")) {
+      const curRoster = Array.isArray(state.data.roster) ? state.data.roster : [];
+      if (state.precreateBusy || curRoster.length === 0) return;
+      const mode = state.precreatePinMode === "custom" ? "custom" : "class_seat";
+      const customPin = String(state.precreateCustomPin || "").trim();
+      if (mode === "custom" && (customPin.length < 4 || customPin.length > 6)) {
+        state.precreateStatus = { text: "⚠️ 請先輸入 4~6 碼自訂初始驗證碼", kind: "err" };
+        renderMainBody();
+        return;
+      }
+      const targetCls = String(state.precreateClass || "").trim();
+      const targetLabel = targetCls ? `${targetCls} 班` : `全部已上傳班級（共 ${curRoster.length} 人）`;
+      const pinRule = mode === "custom"
+        ? `統一初始驗證碼「${customPin}」`
+        : "「班級＋兩碼座號」（例如 701 班 3 號為 70103）";
+      openTeacherConfirmModal({
+        title: "⚡ 確認預建學生帳號並預熱快取？",
+        msg: `將為 ${targetLabel} 建立尚未設定驗證碼的帳號，初始驗證碼規則為 ${pinRule}。已經自行設定過驗證碼的學生不會被覆蓋，完成後會同步預熱雲端登入快取（6 小時）。`,
+        confirmLabel: "開始預建並預熱",
+        onConfirm: () => executePrecreateAccounts()
+      });
+      return;
+    }
+
+    if (target.closest("#tcWarmCacheBtn")) {
+      void executeWarmLoginCache();
+      return;
+    }
+
     const pinEyeBtn = target.closest(".tc-pin-eye-btn");
     if (pinEyeBtn) {
       const skey = pinEyeBtn.dataset.skey;
@@ -4214,6 +4378,10 @@ const loadQRCode = () => (qrCodeLibPromise ??= import("qrcode").then(m => m.defa
       if (statusEl) { statusEl.textContent = ""; statusEl.className = "tc-df-status tc-roster-status"; }
       return;
     }
+    if (id === "tcPrecreateCustomPin") {
+      state.precreateCustomPin = String(e.target.value || "").trim().slice(0, 6);
+      return;
+    }
     if (id === "tcCompSearch") {
       state.compSearch = e.target.value || "";
       const wrapEl = cockpitWrap.querySelector("#tcCompTableWrap");
@@ -4232,6 +4400,15 @@ const loadQRCode = () => (qrCodeLibPromise ??= import("qrcode").then(m => m.defa
       const file = target.files && target.files[0];
       if (file) handleRosterCsvFile(file);
       target.value = "";
+      return;
+    }
+    if (target.id === "tcPrecreatePinMode") {
+      state.precreatePinMode = target.value === "custom" ? "custom" : "class_seat";
+      renderMainBody();
+      return;
+    }
+    if (target.id === "tcPrecreateClass") {
+      state.precreateClass = String(target.value || "").trim();
       return;
     }
     if (target.id === "tcCompGrade") {

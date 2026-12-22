@@ -68,6 +68,337 @@ function invalidatePublicLeaderboard_() {
   } catch (ignored) {}
 }
 
+var STUDENT_AUTH_VER_PREFIX = "st-auth-v1:";
+var STUDENT_ROSTER_VER_PREFIX = "st-roster-v1:";
+var STUDENT_ACCESS_VER_PREFIX = "st-access-v1:";
+var LOGIN_CACHE_MAX_BYTES = 90000;
+
+function loginTeacherCacheId_(teacherId) {
+  return String(teacherId || "").trim() || "DEFAULT";
+}
+
+function getScriptCacheSafe_() {
+  try {
+    if (typeof CacheService === "undefined" || !CacheService || !CacheService.getScriptCache) return null;
+    return CacheService.getScriptCache() || null;
+  } catch (ignored) {
+    return null;
+  }
+}
+
+function cacheGetMany_(cache, keys) {
+  var out = {};
+  if (!cache || !keys || !keys.length) return out;
+  if (typeof cache.getAll === "function") {
+    try { return cache.getAll(keys) || {}; } catch (ignored) {}
+  }
+  for (var i = 0; i < keys.length; i++) {
+    try {
+      var val = cache.get(keys[i]);
+      if (val !== null && val !== undefined && val !== "") out[keys[i]] = val;
+    } catch (ignored) {}
+  }
+  return out;
+}
+
+function cachePutMany_(cache, map, ttl) {
+  if (!cache || !map) return;
+  var keys = Object.keys(map);
+  if (!keys.length) return;
+  if (typeof cache.putAll === "function") {
+    try { cache.putAll(map, ttl); return; } catch (ignored) {}
+  }
+  for (var i = 0; i < keys.length; i++) {
+    try { cache.put(keys[i], map[keys[i]], ttl); } catch (ignored) {}
+  }
+}
+
+function cacheRemoveKey_(cache, key) {
+  if (!cache || !key) return;
+  try {
+    if (typeof cache.remove === "function") {
+      cache.remove(key);
+    } else {
+      cache.put(key, "", 60);
+    }
+  } catch (ignored) {}
+}
+
+function getOrInitCacheVersion_(cache, verKey, forceRefresh) {
+  if (!cache) return "";
+  if (!forceRefresh) {
+    try {
+      var existing = cache.get(verKey);
+      if (existing) return existing;
+    } catch (ignored) {}
+  }
+  var nextVer = Utilities.getUuid();
+  try { cache.put(verKey, nextVer, 21600); } catch (ignored) {}
+  return nextVer;
+}
+
+function invalidateStudentLoginCache_(teacherId, studentKey, opts) {
+  if (opts && opts.flush) SpreadsheetApp.flush();
+  var cache = getScriptCacheSafe_();
+  if (!cache) return;
+  var tid = loginTeacherCacheId_(teacherId);
+  if (opts && opts.allStudents) {
+    getOrInitCacheVersion_(cache, STUDENT_AUTH_VER_PREFIX + tid, true);
+  } else if (studentKey) {
+    try {
+      var authVer = cache.get(STUDENT_AUTH_VER_PREFIX + tid);
+      if (authVer) cacheRemoveKey_(cache, authVer + ":st:" + studentKey);
+    } catch (ignored) {}
+  }
+  if (opts && opts.access) {
+    getOrInitCacheVersion_(cache, STUDENT_ACCESS_VER_PREFIX + tid, true);
+  }
+  if (opts && opts.roster) {
+    getOrInitCacheVersion_(cache, STUDENT_ROSTER_VER_PREFIX + tid, true);
+  }
+}
+
+function cacheTeacherRosterMap_(teacherId, rosterMap, forceRotate) {
+  var cache = getScriptCacheSafe_();
+  if (!cache) return;
+  var tid = loginTeacherCacheId_(teacherId);
+  var rosterVer = getOrInitCacheVersion_(cache, STUDENT_ROSTER_VER_PREFIX + tid, !!forceRotate);
+  try {
+    var serialized = JSON.stringify(rosterMap || {});
+    if (serialized.length < LOGIN_CACHE_MAX_BYTES) {
+      cache.put(rosterVer + ":roster", serialized, 21600);
+    }
+  } catch (ignored) {}
+}
+
+function readTeacherRosterMap_(ss, teacherId) {
+  var cache = getScriptCacheSafe_();
+  if (!cache) return null;
+  var tid = loginTeacherCacheId_(teacherId);
+  try {
+    var rosterVer = cache.get(STUDENT_ROSTER_VER_PREFIX + tid);
+    if (rosterVer) {
+      var cached = cache.get(rosterVer + ":roster");
+      if (cached) return JSON.parse(cached);
+    }
+  } catch (ignored) {}
+  var map = {};
+  var sh = ss.getSheetByName(SHEET_TEACHER_ROSTER);
+  if (sh && sh.getLastRow() > 1) {
+    var rows = sh.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      var cls = normalizeRosterClass_("", rows[i][0]);
+      var seat = Number(String(rows[i][1] || "").replace(/號/g, "").trim());
+      var name = String(rows[i][2] || "").trim();
+      if (!cls || !(seat >= 1 && seat <= 60) || seat % 1 !== 0 || !name) continue;
+      map[cls + "_" + seat] = name;
+    }
+  }
+  cacheTeacherRosterMap_(teacherId, map, false);
+  return map;
+}
+
+function cacheStudentLoginRecord_(teacherId, student, pinHash) {
+  var cache = getScriptCacheSafe_();
+  if (!cache) return;
+  if (!pinHash || pinHash.indexOf("pin-sha256:") !== 0) return;
+  if (!student || !student.studentKey || !student.studentToken) return;
+  try {
+    var record = {
+      studentKey: student.studentKey,
+      name: String(student.name || "").trim(),
+      pinHash: pinHash,
+      studentToken: String(student.studentToken),
+      totalScore: Number(student.totalScore) || 0,
+      crownCount: Number(student.crownCount) || 0,
+      avatar: student.avatar || null,
+      progress: Array.isArray(student.progress) ? student.progress : [],
+      quizEvents: Array.isArray(student.quizEvents) ? student.quizEvents : []
+    };
+    var serialized = JSON.stringify(record);
+    if (serialized.length < LOGIN_CACHE_MAX_BYTES) {
+      var tid = loginTeacherCacheId_(teacherId);
+      var authVer = getOrInitCacheVersion_(cache, STUDENT_AUTH_VER_PREFIX + tid, false);
+      cache.put(authVer + ":st:" + student.studentKey, serialized, 21600);
+    }
+  } catch (ignored) {}
+}
+
+function tryCachedStudentLogin_(req) {
+  var className = String(req.className || req.cls || "").trim();
+  var seatNum = Number(req.seat);
+  var seat = String(seatNum || req.seat || "").trim();
+  var name = String(req.name || "").trim();
+  var pinCode = String(req.pinCode || "").trim();
+  if (!/^[789]\d{2}$/.test(className)) return null;
+  if (!(seatNum >= 1 && seatNum <= 60) || seatNum % 1 !== 0) return null;
+  if (name.length < 1 || name.length > 20) return null;
+  if (pinCode.length < 4 || pinCode.length > 6) return null;
+
+  var cache = getScriptCacheSafe_();
+  if (!cache) return null;
+  var tid = loginTeacherCacheId_(req.teacherId);
+  var authVerKey = STUDENT_AUTH_VER_PREFIX + tid;
+  var rosterVerKey = STUDENT_ROSTER_VER_PREFIX + tid;
+  var verMap = cacheGetMany_(cache, [authVerKey, rosterVerKey]);
+  var authVer = verMap[authVerKey];
+  var rosterVer = verMap[rosterVerKey];
+  if (!authVer || !rosterVer) return null;
+
+  var grade = parseGrade_(req.grade, className);
+  var studentKey = grade + "_" + className + "_" + seat;
+  var stCacheKey = authVer + ":st:" + studentKey;
+  var rosterCacheKey = rosterVer + ":roster";
+  var dataMap = cacheGetMany_(cache, [stCacheKey, rosterCacheKey]);
+  var rawRecord = dataMap[stCacheKey];
+  var rawRoster = dataMap[rosterCacheKey];
+  if (!rawRecord || !rawRoster) return null;
+
+  var record, rosterMap;
+  try {
+    record = JSON.parse(rawRecord);
+    rosterMap = JSON.parse(rawRoster);
+  } catch (ignored) {
+    return null;
+  }
+  if (!record || !record.pinHash || record.pinHash.indexOf("pin-sha256:") !== 0 || !record.studentToken) {
+    return null;
+  }
+  var officialRosterName = String((rosterMap && rosterMap[className + "_" + seatNum]) || "").trim();
+  if (officialRosterName && normalizeNameCmp_(name) !== normalizeNameCmp_(officialRosterName)) {
+    return {
+      status: "error",
+      message: "姓名與教師上傳的班級名冊不符，請確認班級、座號與真實姓名（該座號登記為：" + maskName_(officialRosterName) + "）"
+    };
+  }
+  if (!verifyStudentPin_(pinCode, record.pinHash)) {
+    return {
+      status: "invalid_pin",
+      message: "驗證碼錯誤！請輸入您初次設定的驗證碼（若忘記請洽資訊老師重設）"
+    };
+  }
+  return {
+    status: "ok",
+    isNewPin: false,
+    fromCache: true,
+    student: {
+      studentKey: studentKey,
+      studentToken: record.studentToken,
+      grade: grade,
+      className: className,
+      seat: seat,
+      name: officialRosterName || String(record.name || "").trim() || name,
+      totalScore: Number(record.totalScore) || 0,
+      crownCount: Number(record.crownCount) || 0,
+      avatar: record.avatar || null,
+      progress: Array.isArray(record.progress) ? record.progress : [],
+      quizEvents: Array.isArray(record.quizEvents) ? record.quizEvents : []
+    }
+  };
+}
+
+function warmTeacherLoginCache_(ss, teacherId, forceRotate) {
+  var cache = getScriptCacheSafe_();
+  if (!cache) return { warmedCount: 0, rosterCount: 0 };
+  var tid = loginTeacherCacheId_(teacherId);
+  var rosterVer = getOrInitCacheVersion_(cache, STUDENT_ROSTER_VER_PREFIX + tid, !!forceRotate);
+  var authVer = getOrInitCacheVersion_(cache, STUDENT_AUTH_VER_PREFIX + tid, !!forceRotate);
+  var accessVer = getOrInitCacheVersion_(cache, STUDENT_ACCESS_VER_PREFIX + tid, !!forceRotate);
+
+  var rosterMap = {};
+  var rosterCount = 0;
+  var rSh = ss.getSheetByName(SHEET_TEACHER_ROSTER);
+  if (rSh && rSh.getLastRow() > 1) {
+    var rRows = rSh.getDataRange().getValues();
+    for (var ri = 1; ri < rRows.length; ri++) {
+      var rCls = normalizeRosterClass_("", rRows[ri][0]);
+      var rSeat = Number(String(rRows[ri][1] || "").replace(/號/g, "").trim());
+      var rName = String(rRows[ri][2] || "").trim();
+      if (!rCls || !(rSeat >= 1 && rSeat <= 60) || rSeat % 1 !== 0 || !rName) continue;
+      rosterMap[rCls + "_" + rSeat] = rName;
+      rosterCount++;
+    }
+  }
+  try {
+    var rosterJson = JSON.stringify(rosterMap);
+    if (rosterJson.length < LOGIN_CACHE_MAX_BYTES) {
+      cache.put(rosterVer + ":roster", rosterJson, 21600);
+    }
+  } catch (ignored) {}
+
+  var accessMap = {};
+  var aSh = ss.getSheetByName("StudentAccess");
+  if (aSh && aSh.getLastRow() > 1) {
+    var aRows = aSh.getDataRange().getValues();
+    for (var ai = 1; ai < aRows.length; ai++) {
+      var aKey = String(aRows[ai][0] || "").trim();
+      var aTok = String(aRows[ai][1] || "").trim();
+      if (aKey && aTok) accessMap[aKey] = aTok;
+    }
+  }
+  try {
+    var accessJson = JSON.stringify(accessMap);
+    if (accessJson.length < LOGIN_CACHE_MAX_BYTES) {
+      cache.put(accessVer + ":access", accessJson, 21600);
+    }
+  } catch (ignored) {}
+
+  var quizMap = {};
+  var qSh = ss.getSheetByName("QuizHistory");
+  if (qSh && qSh.getLastRow() > 1) {
+    var qRows = qSh.getDataRange().getValues();
+    for (var qi = 1; qi < qRows.length; qi++) {
+      var qKey = String(qRows[qi][0] || "").trim() + "_" + Number(qRows[qi][1]);
+      var ev = safeJsonParse_(String(qRows[qi][3] || ""), null);
+      if (!ev) continue;
+      if (!quizMap[qKey]) quizMap[qKey] = [];
+      quizMap[qKey].push(ev);
+    }
+  }
+
+  var warmedCount = 0;
+  var lbSh = ss.getSheetByName(SHEET_LEADERBOARD);
+  if (lbSh && lbSh.getLastRow() > 1) {
+    var lbRows = lbSh.getDataRange().getValues();
+    var batch = {};
+    var batchSize = 0;
+    for (var li = 1; li < lbRows.length; li++) {
+      var row = lbRows[li];
+      var sKey = String(row[0] || "").trim();
+      var pinHash = String(row[8] || "").trim();
+      var token = accessMap[sKey] || "";
+      if (!sKey || pinHash.indexOf("pin-sha256:") !== 0 || !token) continue;
+      var cls = String(row[2] || "").trim();
+      var seatNum = Number(row[3]);
+      var progress = safeJsonParse_(String(row[10] || "[]"), []);
+      if (!Array.isArray(progress)) progress = [];
+      var rec = {
+        studentKey: sKey,
+        name: String(row[4] || "").trim(),
+        pinHash: pinHash,
+        studentToken: token,
+        totalScore: Number(row[5]) || 0,
+        crownCount: Number(row[6]) || 0,
+        avatar: safeJsonParse_(String(row[9] || ""), null),
+        progress: progress,
+        quizEvents: quizMap[cls + "_" + seatNum] || []
+      };
+      var recJson = JSON.stringify(rec);
+      if (recJson.length >= LOGIN_CACHE_MAX_BYTES) continue;
+      batch[authVer + ":st:" + sKey] = recJson;
+      batchSize++;
+      warmedCount++;
+      if (batchSize >= 50) {
+        cachePutMany_(cache, batch, 21600);
+        batch = {};
+        batchSize = 0;
+      }
+    }
+    if (batchSize > 0) cachePutMany_(cache, batch, 21600);
+  }
+  return { warmedCount: warmedCount, rosterCount: rosterCount };
+}
+
 function doGet(e) {
   try {
     var params = (e && e.parameter) ? e.parameter : {};
@@ -165,14 +496,22 @@ function doPost(e) {
   try {
     var req = JSON.parse(e.postData.contents);
     // 教師登入只有核發憑證需要寫入。學生查找所屬試算表時先讓其他班級繼續作業。
-    if (req.action === "teacher_login" || req.action === "teacher_dashboard") {
+    if (req.action === "teacher_login" || req.action === "teacher_dashboard" || req.action === "warm_login_cache") {
       out = dispatchPost_(req);
     } else if (req.action === "student_login") {
-      var context = resolveStudentContext_(req);
-      context.deferHistory = true;
-      out = studentLogin_(req, context);
-      // 作答紀錄在身分驗證成功及釋放寫入鎖後讀取，不佔用下一位學生的時段。
-      if (out.status === "ok") out.student.quizEvents = quizHistory_(context.targetSs, out.student.className, out.student.seat, null, true);
+      out = tryCachedStudentLogin_(req);
+      if (!out) {
+        var context = resolveStudentContext_(req);
+        context.deferHistory = true;
+        out = studentLogin_(req, context);
+        // 作答紀錄在身分驗證成功及釋放寫入鎖後讀取，不佔用下一位學生的時段。
+        if (out.status === "ok") {
+          out.student.quizEvents = quizHistory_(context.targetSs, out.student.className, out.student.seat, null, true);
+          if (context.verifiedPinHash) {
+            cacheStudentLoginRecord_(context.teacherId, out.student, context.verifiedPinHash);
+          }
+        }
+      }
     } else {
       out = withWriteLock_(function () { return dispatchPost_(req); });
     }
@@ -183,7 +522,40 @@ function doPost(e) {
 }
 
 /* A token is issued only after PIN verification and revoked by teacher deletion. */
-function studentAccess_(ss, key, issue) {
+function studentAccess_(ss, key, issue, teacherId) {
+  if (!issue && teacherId !== undefined) {
+    var cache = getScriptCacheSafe_();
+    if (cache) {
+      var tid = loginTeacherCacheId_(teacherId);
+      try {
+        var accessVer = cache.get(STUDENT_ACCESS_VER_PREFIX + tid);
+        if (accessVer) {
+          var cached = cache.get(accessVer + ":access");
+          if (cached) {
+            var cachedMap = JSON.parse(cached);
+            return String((cachedMap && cachedMap[key]) || "");
+          }
+        }
+      } catch (ignored) {}
+      var rSh = ss.getSheetByName("StudentAccess");
+      if (!rSh) return "";
+      var rRows = rSh.getDataRange().getValues();
+      var accessMap = {};
+      for (var ri = 1; ri < rRows.length; ri++) {
+        var rKey = String(rRows[ri][0] || "").trim();
+        var rTok = String(rRows[ri][1] || "").trim();
+        if (rKey && rTok) accessMap[rKey] = rTok;
+      }
+      try {
+        var serialized = JSON.stringify(accessMap);
+        if (serialized.length < LOGIN_CACHE_MAX_BYTES) {
+          var nextVer = getOrInitCacheVersion_(cache, STUDENT_ACCESS_VER_PREFIX + tid, false);
+          cache.put(nextVer + ":access", serialized, 21600);
+        }
+      } catch (ignored) {}
+      return String(accessMap[key] || "");
+    }
+  }
   var sh = issue ? sheetOn_(ss, "StudentAccess", ["學生識別鍵", "登入憑證"]) : ss.getSheetByName("StudentAccess");
   if (!sh) return "";
   var rows = sh.getDataRange().getValues();
@@ -191,6 +563,7 @@ function studentAccess_(ss, key, issue) {
   if (!issue) return "";
   var token = Utilities.getUuid();
   sh.appendRow([key, token]);
+  if (teacherId !== undefined) invalidateStudentLoginCache_(teacherId, null, { access: true });
   return token;
 }
 function authorizeStudentWrite_(req) {
@@ -198,7 +571,7 @@ function authorizeStudentWrite_(req) {
   if (ctx.error) return { status: "error", message: ctx.error };
   var cls = String(req.className || req.cls || "").trim();
   var key = parseGrade_(req.grade, cls) + "_" + cls + "_" + Number(req.seat);
-  var token = studentAccess_(ctx.targetSs, key, false);
+  var token = studentAccess_(ctx.targetSs, key, false, ctx.teacherId);
   if (!token || !req.studentToken || String(req.studentToken) !== token) {
     return { ok: false, status: "student_session_expired", message: "學生資料已重設或登入已失效，請重新登入" };
   }
@@ -217,6 +590,8 @@ function dispatchPost_(req) {
   if (req.action === "teacher_login") return teacherLogin_(req);
   if (req.action === "teacher_dashboard") return teacherDashboard_(req);
   if (req.action === "save_roster") return saveRoster_(req);
+  if (req.action === "precreate_student_accounts") return precreateStudentAccounts_(req);
+  if (req.action === "warm_login_cache") return warmLoginCache_(req);
   if (req.action === "reset_student_pin") return resetStudentPin_(req);
   if (req.action === "unlock_student_avatar") return unlockStudentAvatar_(req);
   if (req.action === "delete_student_data") return deleteStudentData_(req);
@@ -724,7 +1099,10 @@ function studentLogin_(req, context) {
 
   var grade = parseGrade_(req.grade, className);
   var studentKey = grade + "_" + className + "_" + seat;
-  var officialRosterName = findSheetStudentName_(ss, SHEET_TEACHER_ROSTER, className, seatNum);
+  var rosterMap = readTeacherRosterMap_(ss, ctx.teacherId);
+  var officialRosterName = rosterMap
+    ? String(rosterMap[className + "_" + seatNum] || "").trim()
+    : findSheetStudentName_(ss, SHEET_TEACHER_ROSTER, className, seatNum);
   if (officialRosterName && normalizeNameCmp_(name) !== normalizeNameCmp_(officialRosterName)) {
     return {
       status: "error",
@@ -755,8 +1133,9 @@ function studentLogin_(req, context) {
   }
 
   // 舊生快速路徑：PIN 已是雜湊格式且已有登入憑證 -> 完全免鎖直接回傳，讓全班可並行登入
-  var existingToken = existingPin ? studentAccess_(ss, studentKey, false) : "";
+  var existingToken = existingPin ? studentAccess_(ss, studentKey, false, ctx.teacherId) : "";
   if (existingPin && existingToken && existingPin.indexOf("pin-sha256:") === 0) {
+    ctx.verifiedPinHash = existingPin;
     var fastName = officialRosterName || String(hit.row[4] || "").trim() || canonicalName;
     var fastAvatar = safeJsonParse_(String(hit.row[9] || ""), null);
     var fastProgress = safeJsonParse_(String(hit.row[10] || "[]"), []);
@@ -800,27 +1179,34 @@ function studentLogin_(req, context) {
       var avatarObj = writeHit ? safeJsonParse_(String(writeHit.row[9] || ""), null) : null;
       var progressArr = writeHit ? safeJsonParse_(String(writeHit.row[10] || "[]"), []) : [];
       if (!Array.isArray(progressArr)) progressArr = [];
+      var newPinHash = hashStudentPin_(pinCode);
 
       if (writeHit) {
         var rowName = officialRosterName || String(writeHit.row[4] || "").trim() || canonicalName;
         writeLbSh.getRange(writeHit.rowNum, 9).setNumberFormat("@");
-        writeLbSh.getRange(writeHit.rowNum, 5, 1, 5).setValues([[rowName, writeHit.row[5], writeHit.row[6], ts, hashStudentPin_(pinCode)]]);
+        writeLbSh.getRange(writeHit.rowNum, 5, 1, 5).setValues([[rowName, writeHit.row[5], writeHit.row[6], ts, newPinHash]]);
       } else {
         var nextLbRow = writeLbSh.getLastRow() + 1;
         writeLbSh.getRange(nextLbRow, 9).setNumberFormat("@");
         writeLbSh.getRange(nextLbRow, 1, 1, LEADERBOARD_HEADER.length).setValues([[
-          studentKey, grade, className, seat, canonicalName, 0, 0, ts, hashStudentPin_(pinCode), "", "[]"
+          studentKey, grade, className, seat, canonicalName, 0, 0, ts, newPinHash, "", "[]"
         ]]);
       }
 
-      login_({ cls: className, seat: seatNum, name: canonicalName }, ss);
+      if (!officialRosterName) {
+        login_({ cls: className, seat: seatNum, name: canonicalName }, ss);
+      }
+
+      var newToken = studentAccess_(ss, studentKey, true, ctx.teacherId);
+      ctx.verifiedPinHash = newPinHash;
+      invalidateStudentLoginCache_(ctx.teacherId, studentKey);
 
       return {
         status: "ok",
         isNewPin: true,
         student: {
           studentKey: studentKey,
-          studentToken: studentAccess_(ss, studentKey, true),
+          studentToken: newToken,
           grade: grade,
           className: className,
           seat: seat,
@@ -842,17 +1228,20 @@ function studentLogin_(req, context) {
     }
 
     var history = ctx.deferHistory ? [] : quizHistory_(ss, className, seat);
-    var token = studentAccess_(ss, studentKey, true);
+    var token = studentAccess_(ss, studentKey, true, ctx.teacherId);
     var savedName = officialRosterName || String(writeHit.row[4] || "").trim() || canonicalName;
     var savedAvatar = safeJsonParse_(String(writeHit.row[9] || ""), null);
     var savedProgress = safeJsonParse_(String(writeHit.row[10] || "[]"), []);
     if (!Array.isArray(savedProgress)) savedProgress = [];
 
+    var finalPinHash = writeExistingPin.indexOf("pin-sha256:") !== 0 ? hashStudentPin_(pinCode) : writeExistingPin;
     if (writeExistingPin.indexOf("pin-sha256:") !== 0) {
-      writeLbSh.getRange(writeHit.rowNum, 8, 1, 2).setValues([[ts, hashStudentPin_(pinCode)]]);
+      writeLbSh.getRange(writeHit.rowNum, 8, 1, 2).setValues([[ts, finalPinHash]]);
     } else {
       writeLbSh.getRange(writeHit.rowNum, 8).setValue(ts);
     }
+    ctx.verifiedPinHash = finalPinHash;
+    invalidateStudentLoginCache_(ctx.teacherId, studentKey);
 
     return {
       status: "ok",
@@ -997,6 +1386,7 @@ function saveStudentAvatar_(req) {
     avatarLook: publicLook
   });
   invalidatePublicLeaderboard_();
+  invalidateStudentLoginCache_(ctx.teacherId, studentKey);
 
   return { status: "ok" };
 }
@@ -1185,6 +1575,12 @@ function saveRoster_(req) {
   }
   SpreadsheetApp.flush();
 
+  var rosterMap = {};
+  for (var m = 0; m < list.length; m++) {
+    rosterMap[list[m].className + "_" + list[m].seat] = list[m].name;
+  }
+  cacheTeacherRosterMap_((auth.teacher && auth.teacher.teacherId) || req.teacherId, rosterMap, true);
+
   var rosterOut = list.map(function (it) {
     return {
       grade: parseGrade_("", it.className),
@@ -1195,6 +1591,160 @@ function saveRoster_(req) {
     };
   });
   return { status: "ok", mode: mode, count: rosterOut.length, roster: rosterOut };
+}
+
+function precreateStudentAccounts_(req) {
+  var auth = authenticateTeacher_(req);
+  if (!auth.ok) {
+    return { status: "unauthorized", message: auth.message || "密碼錯誤" };
+  }
+  var defaultPinMode = String(req.defaultPinMode || "class_seat").trim();
+  if (defaultPinMode !== "custom") defaultPinMode = "class_seat";
+  var customPin = String(req.customPin || "").trim();
+  if (defaultPinMode === "custom" && (customPin.length < 4 || customPin.length > 6)) {
+    return { status: "error", message: "請輸入 4~6 碼自訂初始驗證碼" };
+  }
+  var targetClass = String(req.targetClass || "").trim();
+
+  var ss = auth.targetSs;
+  var trSh = ss.getSheetByName(SHEET_TEACHER_ROSTER);
+  if (!trSh || trSh.getLastRow() <= 1) {
+    return { status: "error", message: "尚未匯入班級名冊，請先上傳名冊後再預建帳號" };
+  }
+  var trRows = trSh.getDataRange().getValues();
+  var seen = {};
+  var targets = [];
+  for (var i = 1; i < trRows.length; i++) {
+    var cls = normalizeRosterClass_("", trRows[i][0]);
+    var seat = Number(String(trRows[i][1] || "").replace(/號/g, "").trim());
+    var name = String(trRows[i][2] || "").trim().slice(0, 20);
+    if (!cls || !(seat >= 1 && seat <= 60) || seat % 1 !== 0 || !name) continue;
+    if (targetClass && cls !== targetClass) continue;
+    var dedupeKey = cls + "_" + seat;
+    if (seen[dedupeKey]) continue;
+    seen[dedupeKey] = true;
+    targets.push({ className: cls, seat: seat, name: name });
+  }
+  if (!targets.length) {
+    return { status: "error", message: targetClass ? ("找不到 " + targetClass + " 班的名冊資料") : "班級名冊中沒有有效的學生資料" };
+  }
+
+  var lbSh = leaderboardSheetOn_(ss);
+  var lbMap = {};
+  if (lbSh.getLastRow() > 1) {
+    var lbRows = lbSh.getDataRange().getValues();
+    for (var li = 1; li < lbRows.length; li++) {
+      var k = String(lbRows[li][0] || "").trim();
+      if (k) lbMap[k] = { rowNum: li + 1, row: lbRows[li] };
+    }
+  }
+
+  var aSh = sheetOn_(ss, "StudentAccess", ["學生識別鍵", "登入憑證"]);
+  var accessMap = {};
+  if (aSh.getLastRow() > 1) {
+    var aRows = aSh.getDataRange().getValues();
+    for (var ai = 1; ai < aRows.length; ai++) {
+      var ak = String(aRows[ai][0] || "").trim();
+      var at = String(aRows[ai][1] || "").trim();
+      if (ak && at) accessMap[ak] = at;
+    }
+  }
+
+  var rLogSh = sheetOn_(ss, SHEET_ROSTER, ROSTER_HEADER);
+  var rosterLogMap = {};
+  if (rLogSh.getLastRow() > 1) {
+    var rlRows = rLogSh.getDataRange().getValues();
+    for (var rli = 1; rli < rlRows.length; rli++) {
+      var rlc = String(rlRows[rli][0] || "").trim();
+      var rls = Number(rlRows[rli][1]);
+      if (rlc && rls >= 1) rosterLogMap[rlc + "_" + rls] = true;
+    }
+  }
+
+  var ts = now_();
+  var newLbRows = [];
+  var newAccessRows = [];
+  var newRosterRows = [];
+  var createdCount = 0;
+  var updatedPinCount = 0;
+  var skippedExistingCount = 0;
+
+  for (var ti = 0; ti < targets.length; ti++) {
+    var item = targets[ti];
+    var grade = parseGrade_("", item.className);
+    var seatStr = String(item.seat);
+    var studentKey = grade + "_" + item.className + "_" + seatStr;
+    var pin = defaultPinMode === "custom"
+      ? customPin
+      : (item.className + (item.seat < 10 ? "0" + item.seat : seatStr));
+    var existing = lbMap[studentKey];
+    if (existing) {
+      var curPin = String(existing.row[8] || "").trim();
+      if (curPin) {
+        skippedExistingCount++;
+      } else {
+        var newHash = hashStudentPin_(pin);
+        lbSh.getRange(existing.rowNum, 9).setNumberFormat("@");
+        lbSh.getRange(existing.rowNum, 5, 1, 5).setValues([[
+          item.name, existing.row[5], existing.row[6], ts, newHash
+        ]]);
+        updatedPinCount++;
+      }
+    } else {
+      newLbRows.push([
+        studentKey, grade, item.className, seatStr, item.name, 0, 0, ts, hashStudentPin_(pin), "", "[]"
+      ]);
+      createdCount++;
+    }
+    if (!accessMap[studentKey]) {
+      var tok = Utilities.getUuid();
+      accessMap[studentKey] = tok;
+      newAccessRows.push([studentKey, tok]);
+    }
+    if (!rosterLogMap[item.className + "_" + item.seat]) {
+      rosterLogMap[item.className + "_" + item.seat] = true;
+      newRosterRows.push([item.className, item.seat, item.name, ts, ts]);
+    }
+  }
+
+  if (newLbRows.length > 0) {
+    var startLb = lbSh.getLastRow() + 1;
+    lbSh.getRange(startLb, 9, newLbRows.length, 1).setNumberFormat("@");
+    lbSh.getRange(startLb, 1, newLbRows.length, LEADERBOARD_HEADER.length).setValues(newLbRows);
+  }
+  if (newAccessRows.length > 0) {
+    aSh.getRange(aSh.getLastRow() + 1, 1, newAccessRows.length, 2).setValues(newAccessRows);
+  }
+  if (newRosterRows.length > 0) {
+    rLogSh.getRange(rLogSh.getLastRow() + 1, 1, newRosterRows.length, ROSTER_HEADER.length).setValues(newRosterRows);
+  }
+
+  SpreadsheetApp.flush();
+  invalidatePublicLeaderboard_();
+  var warm = warmTeacherLoginCache_(ss, auth.teacher.teacherId, true);
+  return {
+    status: "ok",
+    defaultPinMode: defaultPinMode,
+    createdCount: createdCount,
+    updatedPinCount: updatedPinCount,
+    skippedExistingCount: skippedExistingCount,
+    warmedCount: warm.warmedCount,
+    rosterCount: warm.rosterCount
+  };
+}
+
+function warmLoginCache_(req) {
+  var auth = authenticateTeacher_(req);
+  if (!auth.ok) {
+    return { status: "unauthorized", message: auth.message || "密碼錯誤" };
+  }
+  var warm = warmTeacherLoginCache_(auth.targetSs, auth.teacher.teacherId, true);
+  return {
+    status: "ok",
+    warmedCount: warm.warmedCount,
+    rosterCount: warm.rosterCount,
+    ttlSeconds: 21600
+  };
 }
 
 function resetStudentPin_(req) {
@@ -1215,6 +1765,7 @@ function resetStudentPin_(req) {
   }
   deleteMatchingRowsReverse_(auth.targetSs.getSheetByName("StudentAccess"), function (row) { return String(row[0]) === studentKey; });
   lbSh.getRange(hit.rowNum, 9).setNumberFormat("@").setValue("");
+  invalidateStudentLoginCache_((auth.teacher && auth.teacher.teacherId) || req.teacherId, studentKey, { access: true, flush: true });
   return { status: "ok", cleared: true, studentKey: studentKey };
 }
 
@@ -1240,6 +1791,7 @@ function unlockStudentAvatar_(req) {
   advanceTeacherAvatarRevision_(avatarObj);
   avatarObj.syncVersion = Math.max(Date.now(), (Number(avatarObj.syncVersion) || 0) + 1);
   lbSh.getRange(hit.rowNum, 10).setValue(JSON.stringify(avatarObj));
+  invalidateStudentLoginCache_((auth.teacher && auth.teacher.teacherId) || req.teacherId, studentKey);
   return { status: "ok", unlocked: true, studentKey: studentKey, avatar: avatarObj };
 }
 
@@ -1329,6 +1881,7 @@ function deleteStudentData_(req) {
   }
 
   invalidatePublicLeaderboard_();
+  invalidateStudentLoginCache_((auth.teacher && auth.teacher.teacherId) || req.teacherId, studentKey, { access: true, flush: true });
   return {
     status: "ok",
     deleted: (lbRemoved + globalRemoved + wlRemoved + rosterLogRemoved + logRemoved + classLogRemoved) > 0,
@@ -1416,6 +1969,7 @@ function adjustStudentWallet_(req) {
       || String(req.name || "").trim();
     sh.appendRow([studentKey, grade, className, seat, name, 0, 0, ts, "", JSON.stringify(avatar), "[]"]);
   }
+  invalidateStudentLoginCache_((auth.teacher && auth.teacher.teacherId) || req.teacherId, studentKey);
   return { status: "ok", studentKey: studentKey, avatar: avatar, updatedAt: ts };
 }
 
@@ -1731,6 +2285,7 @@ function recordLeaderboardAndWrongLogs_(req) {
   }
 
   invalidatePublicLeaderboard_();
+  invalidateStudentLoginCache_(ctx.teacherId, studentKey);
   // Save quiz history, scores and progress even when the avatar snapshot is stale.
   return avatarConflict ? { status: "ok", avatarConflict: true, message: avatarConflict_().message } : { status: "ok" };
 }

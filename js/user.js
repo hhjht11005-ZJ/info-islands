@@ -226,6 +226,11 @@
     if (!Store.profile) show();
     renderTeacherConnectionUI();
   });
+  document.addEventListener("ii:login-retry", (ev) => {
+    if (!isSubmitting || !btn) return;
+    const attempt = Number(ev && ev.detail && ev.detail.attempt) || 1;
+    btn.textContent = `⏳ 登入人潮較多，自動排隊重試中（第 ${attempt} 次）...`;
+  });
 
   // 與公告共用同一份啟動請求。排行榜等學生打開時才讀取。
   if (hasLbSync) {

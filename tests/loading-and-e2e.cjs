@@ -315,6 +315,169 @@ async function run() {
     assert.equal(api({ action: 'teacher_dashboard', teacherId: tid, sessionToken }).status, 'unauthorized');
   }
   console.log('PASS full teacher-side & student-side automated feature matrix');
+
+  /* ========================================================================
+   * 4. Route 1: pre-create accounts, ScriptCache zero-sheet login, invalidation,
+   *    HTML overload retry (SyntaxError), and 5-min boot localStorage cache
+   * ======================================================================== */
+  {
+    const sim = system();
+    const { gas, ss, realAuthenticateTeacher } = sim;
+    const tSheet = ss.getSheetByName('Teachers');
+    tSheet.rows = [['teacherId', 'schoolName', 'teacherName', 'account', 'passwordHash', 'sheetId', 'createdAt']];
+    const readTeachers = () => tSheet.rows.slice(1).filter(r => r && r[0]).map(r => ({
+      teacherId: String(r[0]), schoolName: r[1], teacherName: r[2],
+      account: r[3], passwordHash: r[4], sheetId: r[5], createdAt: r[6]
+    }));
+    const scriptCache = new Map();
+    let openSheetCalls = 0;
+    gas.jsonOut_ = (v) => JSON.parse(JSON.stringify(v));
+    gas.LockService = { getScriptLock: () => ({ tryLock() { return true; }, waitLock() {}, releaseLock() {} }) };
+    gas.CacheService = {
+      getScriptCache: () => ({
+        get: (k) => scriptCache.has(k) ? scriptCache.get(k) : null,
+        put: (k, v, ttl) => { assert.ok([60, 21600].includes(ttl), `unexpected ttl ${ttl}`); scriptCache.set(k, String(v)); },
+        getAll: (keys) => Object.fromEntries(keys.filter(k => scriptCache.has(k)).map(k => [k, scriptCache.get(k)])),
+        putAll: (obj, ttl) => { assert.ok([60, 21600].includes(ttl), `unexpected ttl ${ttl}`); for (const [k, v] of Object.entries(obj)) scriptCache.set(k, String(v)); },
+        remove: (k) => scriptCache.delete(k)
+      })
+    };
+    gas.SpreadsheetApp = {
+      flush() {},
+      create: () => {
+        const nextId = gas.generateNextTeacherId_(ss);
+        return { getId: () => 'sheet-' + nextId, getSheetByName: (n) => sim.teacherSs(nextId).getSheetByName(n) };
+      },
+      openById: () => ss
+    };
+    gas.initTeacherSpreadsheet_ = () => {};
+    gas.listTeacherRecords_ = readTeachers;
+    gas.findTeacherByAccount_ = (_, acct) => readTeachers().find(t => t.account === acct) || null;
+    gas.openTeacherSpreadsheet_ = (t) => { openSheetCalls++; return sim.teacherSs(t.teacherId); };
+    gas.teachersSheet_ = () => tSheet;
+    gas.authenticateTeacher_ = realAuthenticateTeacher;
+    const resolveMatch = fs.readFileSync('backend/gas_code.js', 'utf8').match(/function resolveStudentContext_\([\s\S]*?\n\}/);
+    assert.ok(resolveMatch, 'resolveStudentContext_ found in gas_code.js');
+    vm.runInContext(resolveMatch[0], gas);
+
+    const api = (req) => gas.doPost({ postData: { contents: JSON.stringify(req) } });
+    const reg = api({ action: 'register_teacher', schoolName: '壓測國中', teacherName: '林老師', account: 'r1_teacher', password: 'pw123456' });
+    assert.equal(reg.status, 'ok', reg.message);
+    const tid = reg.teacher.teacherId;
+    const sessionToken = reg.session.sessionToken;
+    const trMockSh = sim.teacherSs(tid).getSheetByName('Roster');
+    trMockSh.getLastColumn = () => 3;
+
+    const rSave = api({
+      action: 'save_roster', teacherId: tid, sessionToken,
+      rosterList: [
+        { grade: 7, className: '701', seat: '1', name: '預建小明' },
+        { grade: 7, className: '701', seat: '2', name: '已有帳號' },
+        { grade: 7, className: '701', seat: '60', name: '預建大華' }
+      ]
+    });
+    assert.equal(rSave.status, 'ok', rSave.message);
+
+    // Seat 2 already set custom PIN 8888 before precreate
+    const existing = api({ action: 'student_login', teacherId: tid, grade: 7, className: '701', seat: '2', name: '已有帳號', pinCode: '8888', isConfirmSetup: true });
+    assert.equal(existing.status, 'ok');
+
+    const pre = api({ action: 'precreate_student_accounts', teacherId: tid, sessionToken, defaultPinMode: 'class_seat' });
+    assert.equal(pre.status, 'ok', pre.message);
+    assert.equal(pre.createdCount, 2);
+    assert.equal(pre.skippedExistingCount, 1);
+    assert.equal(pre.warmedCount, 3);
+
+    // Zero-spreadsheet logins from ScriptCache
+    openSheetCalls = 0;
+    const c1 = api({ action: 'student_login', teacherId: tid, grade: 7, className: '701', seat: '1', name: '預建小明', pinCode: '70101' });
+    assert.equal(c1.status, 'ok', c1.message);
+    assert.equal(c1.fromCache, true);
+    const c60 = api({ action: 'student_login', teacherId: tid, grade: 7, className: '701', seat: '60', name: '預建大華', pinCode: '70160' });
+    assert.equal(c60.status, 'ok', c60.message);
+    assert.equal(c60.fromCache, true);
+    const c2 = api({ action: 'student_login', teacherId: tid, grade: 7, className: '701', seat: '2', name: '已有帳號', pinCode: '8888' });
+    assert.equal(c2.status, 'ok', c2.message);
+    assert.equal(c2.fromCache, true);
+    assert.equal(api({ action: 'student_login', teacherId: tid, grade: 7, className: '701', seat: '1', name: '預建小明', pinCode: '9999' }).status, 'invalid_pin');
+    assert.equal(api({ action: 'student_login', teacherId: tid, grade: 7, className: '701', seat: '1', name: '冒名者', pinCode: '70101' }).status, 'error');
+    assert.equal(openSheetCalls, 0, 'cached student logins must not open teacher spreadsheet');
+
+    // Mutation invalidation: adjust_student_wallet
+    assert.equal(api({ action: 'adjust_student_wallet', teacherId: tid, sessionToken, grade: 7, className: '701', seat: '1', resource: 'coins', delta: 50 }).status, 'ok');
+    const afterWallet = api({ action: 'student_login', teacherId: tid, grade: 7, className: '701', seat: '1', name: '預建小明', pinCode: '70101' });
+    assert.equal(afterWallet.status, 'ok');
+    assert.equal(afterWallet.fromCache, undefined);
+    assert.equal(afterWallet.student.avatar.starCoins, 50);
+
+    // Mutation invalidation: save_roster rename immediately enforced
+    assert.equal(api({
+      action: 'save_roster', teacherId: tid, sessionToken, mode: 'merge',
+      rosterList: [{ grade: 7, className: '701', seat: '1', name: '改名小明' }]
+    }).status, 'ok');
+    assert.equal(api({ action: 'student_login', teacherId: tid, grade: 7, className: '701', seat: '1', name: '預建小明', pinCode: '70101' }).status, 'error');
+    const renamed = api({ action: 'student_login', teacherId: tid, grade: 7, className: '701', seat: '1', name: '改名小明', pinCode: '70101' });
+    assert.equal(renamed.status, 'ok');
+    assert.equal(renamed.student.name, '改名小明');
+
+    // Mutation invalidation: reset_student_pin revokes both PIN and cached StudentAccess token
+    assert.equal(api({ action: 'reset_student_pin', teacherId: tid, sessionToken, grade: 7, className: '701', seat: '1' }).status, 'ok');
+    assert.equal(api({ action: 'student_login', teacherId: tid, grade: 7, className: '701', seat: '1', name: '改名小明', pinCode: '70101' }).status, 'need_pin_setup');
+    assert.equal(api({ action: 'save_avatar', teacherId: tid, grade: 7, className: '701', seat: '1', name: '改名小明', studentToken: c1.student.studentToken, avatar: { presetLocked: true } }).status, 'student_session_expired');
+
+    // Mutation invalidation: delete_student_data revokes cached token and requires setup
+    assert.equal(api({ action: 'delete_student_data', teacherId: tid, sessionToken, grade: 7, className: '701', seat: '60' }).status, 'ok');
+    assert.equal(api({ action: 'save_avatar', teacherId: tid, grade: 7, className: '701', seat: '60', name: '預建大華', studentToken: c60.student.studentToken, avatar: { presetLocked: true } }).status, 'student_session_expired');
+    assert.equal(api({ action: 'student_login', teacherId: tid, grade: 7, className: '701', seat: '60', name: '預建大華', pinCode: '70160' }).status, 'need_pin_setup');
+
+    // warm_login_cache runs lock-free and populates cache
+    const warm = api({ action: 'warm_login_cache', teacherId: tid, sessionToken });
+    assert.equal(warm.status, 'ok');
+    assert.equal(warm.ttlSeconds, 21600);
+    assert.equal(warm.warmedCount, 1);
+
+    // Frontend: postStudentLogin recovers from HTML SyntaxError (GAS overload) and HTTP 500
+    let attempt = 0;
+    const retryEvents = [];
+    const retryClient = sim.load('?t=' + tid, new Map(), async (_u, opt) => {
+      attempt++;
+      if (attempt === 1) return { ok: true, json: async () => { throw new SyntaxError('Unexpected token <'); } };
+      if (attempt === 2) return { ok: false, status: 500, json: async () => ({}) };
+      const res = api(JSON.parse(opt.body));
+      return { ok: true, json: async () => structuredClone(res) };
+    });
+    retryClient.document.addEventListener('ii:login-retry', (e) => retryEvents.push(e.detail.attempt));
+    const retryLogin = await retryClient.S.login({ grade: 7, room: 1, seat: 2, name: '已有帳號', pinCode: '8888' });
+    assert.equal(retryLogin.ok, true, retryLogin.msg);
+    assert.deepEqual(retryEvents, [1, 2]);
+    assert.equal(attempt, 3);
+
+    // Frontend: fetchGasBoot caches in localStorage for 5 min and bypasses on force: true
+    const bootStorage = new Map([['island_teacher_id', tid]]);
+    let bootFetchCalls = 0;
+    const bootTransport = async () => {
+      bootFetchCalls++;
+      return {
+        ok: true,
+        json: async () => ({
+          status: 'ok', mode: 'init',
+          teachersList: [{ teacherId: tid }],
+          currentTeacher: { teacherId: tid, schoolName: '壓測國中', teacherName: '林老師' },
+          config: { announcement: '測試公告' }
+        })
+      };
+    };
+    const tab1 = sim.load('?t=' + tid, bootStorage, bootTransport);
+    await tab1.S.fetchGasBoot(tid);
+    assert.equal(bootFetchCalls, 1);
+    const tab2 = sim.load('?t=' + tid, bootStorage, bootTransport);
+    const cachedBoot = await tab2.S.fetchGasBoot(tid);
+    assert.equal(cachedBoot.config.announcement, '測試公告');
+    assert.equal(bootFetchCalls, 1, 'second tab should reuse 5-min localStorage boot cache');
+    await tab2.S.fetchGasBoot(tid, { force: true });
+    assert.equal(bootFetchCalls, 2, 'force: true should bypass localStorage boot cache');
+  }
+  console.log('PASS Route 1 precreate, zero-sheet ScriptCache login, invalidation, SyntaxError/500 retry and boot cache');
 }
 
 run().catch((err) => {
