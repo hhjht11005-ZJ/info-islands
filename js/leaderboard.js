@@ -1,7 +1,7 @@
 /* 各年級學生榮譽排行榜 Top 10（Google Sheets + GAS 跨電腦即時同步 + 虛擬守門員混合競爭） */
 (() => {
   const GAS_LEADERBOARD_URL = (window.APP_CONFIG && window.APP_CONFIG.LEADERBOARD_URL)
-    || "https://script.google.com/macros/s/AKfycbwctpDZWbnaWoAT6cyRSR6sSTxSRMbZ-7-sxlhfCOycoxhMziCZ3gF5BRkHPNCRb21U/exec";
+    || "https://info-islands-api.zj507.workers.dev";
 
   const esc = (s) => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 

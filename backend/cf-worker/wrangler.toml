@@ -5,5 +5,5 @@ compatibility_date = "2025-05-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "info-islands-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "7b5b85dc-4f78-4bf9-88ab-cc0c38f911fc"
 migrations_dir = "migrations"

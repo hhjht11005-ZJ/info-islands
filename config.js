@@ -6,7 +6,9 @@
  * GAS_LEADERBOARD_URL: 年級風雲榜 Google Apps Script 跨電腦即時排行榜端點。
  * 部署 Cloudflare Workers + D1 後，將下方網址換成 Worker 網址即可切換（見 docs/CLOUDFLARE_DEPLOY.md）。
  */
-const GAS_LEADERBOARD_URL = "https://script.google.com/macros/s/AKfycbwctpDZWbnaWoAT6cyRSR6sSTxSRMbZ-7-sxlhfCOycoxhMziCZ3gF5BRkHPNCRb21U/exec";
+// 原 GAS 備援網址（需要退回時換回即可）：
+// const GAS_LEADERBOARD_URL = "https://script.google.com/macros/s/AKfycbwctpDZWbnaWoAT6cyRSR6sSTxSRMbZ-7-sxlhfCOycoxhMziCZ3gF5BRkHPNCRb21U/exec";
+const GAS_LEADERBOARD_URL = "https://info-islands-api.zj507.workers.dev";
 
 window.APP_CONFIG = {
   API_URL: "",

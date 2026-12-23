@@ -971,7 +971,7 @@
   }
 
   const GAS_BOOT_LOCAL_TTL_MS = 5 * 60 * 1000;
-  const gasBootCacheKey = (tid) => `ii:gas_boot_v1:${tid || "DEFAULT"}`;
+  const gasBootCacheKey = (tid) => `ii:gas_boot_v2:${getLeaderboardUrl()}:${tid || "DEFAULT"}`;
   function readLocalGasBoot(tid) {
     try {
       const raw = localStorage.getItem(gasBootCacheKey(tid));
