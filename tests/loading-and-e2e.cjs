@@ -491,6 +491,62 @@ async function run() {
     assert.equal(bootFetchCalls, 2, 'force: true should bypass localStorage boot cache');
   }
   console.log('PASS Route 1 precreate, zero-sheet ScriptCache login, invalidation, SyntaxError/500 retry and boot cache');
+
+  /* ========================================================================
+   * Maintenance mode gate check
+   * ======================================================================== */
+  {
+    const mainSrc = fs.readFileSync('main.js', 'utf8')
+      .replace(/import\s+["']\.\/config\.js["'];?/, '')
+      .replace('import("./bootstrap.js")', 'loadBootstrap()');
+    const makeNode = (tag) => {
+      const node = {
+        tagName: tag.toUpperCase(),
+        id: '',
+        className: '',
+        textContent: '',
+        attrs: {},
+        children: [],
+        setAttribute(k, v) { this.attrs[k] = String(v); },
+        append(...items) { this.children.push(...items); },
+        replaceChildren(...items) { this.children = [...items]; }
+      };
+      return node;
+    };
+    const collectText = (node) => [node.textContent || '', ...(node.children || []).map(collectText)].join(' ');
+
+    const runMain = (appConfig) => {
+      let bootstrapLoads = 0;
+      const body = makeNode('body');
+      const document = {
+        title: '資訊課程島',
+        body,
+        createElement: (tag) => makeNode(tag)
+      };
+      const ctx = vm.createContext({
+        window: { APP_CONFIG: appConfig },
+        document,
+        loadBootstrap: () => { bootstrapLoads++; return Promise.resolve(); }
+      });
+      vm.runInContext(mainSrc, ctx, { filename: 'main.js' });
+      return { bootstrapLoads, document };
+    };
+
+    const customNotice = '目前正在更新七大島教材內容。';
+    const locked = runMain({ MAINTENANCE_MODE: true, MAINTENANCE_NOTICE: customNotice });
+    assert.equal(locked.bootstrapLoads, 0, 'maintenance mode must not load bootstrap.js');
+    assert.equal(locked.document.title, '資訊課程島｜網站維護中');
+    assert.equal(locked.document.body.className, 'maintenance-mode');
+    assert.equal(locked.document.body.children.length, 1);
+    assert.equal(locked.document.body.children[0].tagName, 'MAIN');
+    assert.equal(locked.document.body.children[0].className, 'maintenance-screen');
+    assert.ok(collectText(locked.document.body).includes(customNotice), 'maintenance notice should render in DOM');
+
+    const open = runMain({ MAINTENANCE_MODE: false });
+    assert.equal(open.bootstrapLoads, 1, 'normal mode must load bootstrap.js');
+    assert.notEqual(open.document.body.className, 'maintenance-mode');
+  }
+  console.log('PASS maintenance mode gate locks down UI when enabled and loads bootstrap.js when disabled');
 }
 
 run().catch((err) => {

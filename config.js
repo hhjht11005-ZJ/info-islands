@@ -13,5 +13,8 @@ const GAS_LEADERBOARD_URL = "https://info-islands-api.zj507.workers.dev";
 window.APP_CONFIG = {
   API_URL: "",
   LEADERBOARD_URL: GAS_LEADERBOARD_URL,
-  SCHOOL: ""   // 例如「○○國中」,會顯示在登入畫面
+  SCHOOL: "",   // 例如「○○國中」,會顯示在登入畫面
+  // 網站維護開關：設為 true 時全面鎖定並顯示維護公告頁；更新完成後改回 false 即可重新開放
+  MAINTENANCE_MODE: true,
+  MAINTENANCE_NOTICE: "資訊課程島正在進行教材與題庫內容更新，暫時停止開放登入與測驗，更新完成後將重新開放，敬請期待！"
 };
